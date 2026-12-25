@@ -112,7 +112,8 @@ openssl x509 -inform der -in cacert.der -pubkey -noout | openssl pkey -pubin -ou
 ```
 
 Does a program require a header on every request? Let a proxy add it, and list the program in a JSON file. Set `HUNT_PROGRAMS` to that
-file and those programs can never skip the proxy. You still create their accounts with `hb new acme a b`, without `--domains`.
+file and those programs can never skip the proxy. You still create their accounts, without `--domains`: `hb new acme a b --url https://app.example.com`. Set the variable before you
+start `hb ui`.
 
 ```json
 { "_proxy": { "address": "127.0.0.1:8080" }, "acme": { "domains": ["example.com"], "exclude": ["status.example.com"] } }

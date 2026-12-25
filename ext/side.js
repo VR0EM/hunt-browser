@@ -71,7 +71,6 @@ function row(a) {
   const status = a.busy ? "Agent" : state.login === a.ref ? "Logging in" : a.ready ? "" : "Log in";
   b.append(dot, el("span", "", a.label), el("span", "role", a.role || ""), el("span", "end", status));
   b.setAttribute("aria-label", [`Account ${a.label}`, a.role, status].filter(Boolean).join(", "));
-  b.disabled = busy;
   b.onclick = () => act(a.ready ? "show" : "login", { ref: a.ref });
   li.append(b);
   if (a.alias && (state.login === a.ref || (!a.ready && current?.ref === a.ref))) {
@@ -103,7 +102,8 @@ function row(a) {
 }
 function draw() {
   // Only redraw when something changed, otherwise focus jumps and it flickers.
-  const now = JSON.stringify([state && { ...state, tabs: 0, epoch: 0 }, chosen, current?.ref, outside(), busy, message]);
+  const shown = state?.programs.map((p) => [p.name, p.accounts.map((a) => ({ ...a, url: 0, tabs: 0 }))]);
+  const now = JSON.stringify([shown, state?.paused, state?.login, chosen, current?.ref, outside(), busy, message]);
   if (now === drawn) return;
   drawn = now;
   const focus = document.activeElement?.closest?.("#accounts li"),
@@ -112,20 +112,16 @@ function draw() {
   const programs = state?.programs || [],
     p = programs.find((x) => x.name === chosen) || programs[0];
   $("program").hidden = !p;
-  $("program").replaceChildren(
-    ...programs.map((x) => {
-      const o = el("option", "", x.name);
-      o.selected = x === p;
-      return o;
-    }),
-  );
+  if (JSON.stringify([...$("program").options].map((o) => o.value)) !== JSON.stringify(programs.map((x) => x.name)))
+    $("program").replaceChildren(...programs.map((x) => el("option", "", x.name)));
+  if (p) $("program").value = p.name;
   $("accounts").replaceChildren(...(p?.accounts || []).map(row));
   if (at >= 0) {
     const li = $("accounts").children[at];
     (li?.querySelector(`.${kind}`) || li?.querySelector("button"))?.focus();
   }
   $("add").hidden = !p;
-  $("add").disabled = busy || !!state?.paused;
+  $("add").disabled = !!state?.paused;
   $("note").textContent = !state
     ? "No connection to hunt-browser. Start it with: hb ui"
     : message ||
@@ -138,7 +134,6 @@ function draw() {
   const c = $("control");
   c.hidden = !state;
   if (!state) return;
-  c.disabled = busy;
   c.className = `row${state.login ? " main" : ""}`;
   c.textContent = state.login ? "Done logging in" : state.paused ? "Let the agent continue" : "Pause the agent";
 }

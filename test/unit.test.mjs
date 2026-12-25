@@ -88,6 +88,9 @@ test("PAC: only in-scope domains use the proxy, without a fallback", async () =>
   });
   assert.equal(g("", "a.status.acme.test"), "DIRECT");
   assert.equal(g("", "app.acme.test"), "PROXY 127.0.0.1:8080");
+  const { pins } = await import("../lib/brave.mjs"),
+    pin = "A".repeat(43) + "=";
+  assert.equal(pins({ programs, settings: { proxy: { address: "127.0.0.1:8080", pin } } }), pin);
 });
 test("the proxy address is checked", () => {
   for (const x of ["burp", "127.0.0.1", "a b:80", "x:99999", 'x";:80']) assert.throws(() => S.setProxy(x), S.HbError, x);
@@ -199,6 +202,7 @@ test("debloat: sets our values, and off only takes back what is still ours", asy
 test("redact: headers, cookies and form fields", () => {
   for (const [text, gone] of [
     ["Authorization: Bearer abc.def-1234567890", "abc.def"],
+    ["authorization: bearer 9abcdefgh", "9abc"],
     ["Authorization: Basic dXNlcjpwYXNzMTIz", "dXNlcj"],
     ['{"authorization":"opaque-value-1"}', "opaque"],
     ["Cookie: sid=1; theme=dark", "sid"],
@@ -228,6 +232,7 @@ test("hb: unknown options are refused, lists add up", async () => {
 });
 test("two commands at once start one service", async () => {
   const { spawn } = await import("node:child_process"),
+    lock = path.join(process.env.HUNT_HOME, "service.lock"),
     code = `import(${JSON.stringify(new URL("../lib/client.mjs", import.meta.url).href)}).then(async (c)=>{await c.ask("state");console.log(c.info().pid)})`;
   const run = () =>
     new Promise((r) => {
@@ -236,6 +241,8 @@ test("two commands at once start one service", async () => {
       p.stdout.on("data", (d) => (out += d));
       p.on("close", () => r(out.trim()));
     });
+  fs.writeFileSync(lock, ""); // left behind by a command that was killed a minute ago
+  fs.utimesSync(lock, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
   const pids = await Promise.all([run(), run(), run(), run()]);
   try {
     assert.match(pids[0], /^\d+$/);

@@ -69,6 +69,10 @@ test("a request that redirects for everyone is no refusal", async () => {
   const r = await go(x);
   assert.equal(r.verdict, "lead", JSON.stringify(r.problems));
 });
+test("sent to the login page is a refusal, also when the request normally redirects", async () => {
+  const r = await go(denied("GET /api/login-or-moved"));
+  assert.equal(r.verdict, "closed", JSON.stringify([r.leads, r.problems]));
+});
 test("a refusal with status 200 counts when we know what is missing", async () => {
   const soft = () => denied("GET /api/soft", { lacks: "alice" }, { contains: "alice" });
   assert.equal((await go(soft())).verdict, "closed");

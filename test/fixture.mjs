@@ -70,6 +70,11 @@ export async function start({ port = 0, leaky = true } = {}) {
       r.writeHead(302, { location: "/api/projects/1" });
       return r.end();
     }
+    // The allowed user gets the final address, everyone else the login page.
+    if (u.pathname === "/api/login-or-moved") {
+      r.writeHead(302, { location: project.members.has(me) ? "/api/projects/1" : "/welcome" });
+      return r.end();
+    }
     // As GraphQL does it: always 200, also when it refuses.
     if (u.pathname === "/api/soft") return j(200, project.members.has(me) ? { owner: "alice" } : { errors: ["no access"] });
     if (u.pathname === "/api/always") return j(200, { ok: true });

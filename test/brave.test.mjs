@@ -176,6 +176,21 @@ test("gate: no way out through files, settings, extensions, the debugging port o
     await put(path.join(UPLOADS, "ok.txt"));
     assert.equal(await js("document.querySelector('input').files[0].text()"), "may be uploaded");
 
+    await assert.rejects(put(UPLOADS), /must be in/);
+
+    // What the human copied last stays out of reach.
+    await js("document.body.innerHTML='<textarea></textarea>';document.querySelector('textarea').focus()");
+    for (const k of [{ commands: ["paste"] }, { code: "KeyV", key: "v", modifiers: 4 }, { key: "Insert", modifiers: 8 }])
+      await assert.rejects(c.send("Input.dispatchKeyEvent", { type: "keyDown", ...k }, s), /clipboard/);
+    await c.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyV", key: "v", text: "v" }, s);
+    assert.equal(await js("document.querySelector('textarea').value"), "v");
+
+    // The answer is yes, but nothing changes: downloads never go to a folder the tool picks.
+    const drop = path.join(HOME, "drop");
+    await c.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: drop });
+    await c.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: drop }, s);
+    assert.equal(fs.existsSync(drop), false);
+
     const cookie = { name: "account", value: "fake/b", secure: true };
     for (const x of [
       { url: "https://hunt-browser.invalid/" },
@@ -186,6 +201,7 @@ test("gate: no way out through files, settings, extensions, the debugging port o
       await assert.rejects(c.send("Network.setCookies", { cookies: [{ ...cookie, ...x }] }, s), /belong to hunt-browser/);
       await assert.rejects(c.send("Network.deleteCookies", { name: "account", ...x }, s), /belong to hunt-browser/);
     }
+    await assert.rejects(c.send("Page.navigate", { url: "https://hunt-browser.invalid/" }, s), /Only http/);
     for (const m of ["Network.clearBrowserCookies", "Storage.clearDataForOrigin", "Tracing.start", "Security.disable"])
       await assert.rejects(c.send(m, {}, s), /not allowed|does not work per account/, m);
 
@@ -199,7 +215,7 @@ test("gate: no way out through files, settings, extensions, the debugging port o
         { name: "account", value, url: "https://hunt-browser.invalid/", secure: true, httpOnly: true, expires: 9999999999 },
         full,
       );
-    for (const forged of ["fake/b", own.replace("fake/a", "fake/b")]) {
+    for (const forged of ["fake/b", own.replace("fake/a", "fake/b"), `${own}|x`]) {
       await write(forged);
       await assert.rejects(c.send("Target.getTargetInfo", { targetId }), /does not belong/);
     }
@@ -368,6 +384,9 @@ test("login and pause: all connections close, the agent cannot continue by itsel
   await assert.rejects(endpoint("fake/a"), /paused/);
   await Promise.all([clickDone(), clickDone(), clickDone()]);
   assert.equal((await state()).paused, false);
+  await Promise.all([ask("pause"), sleep(5).then(clickDone)]); // continuing while the pause is still closing things
+  assert.equal((await state()).paused, false);
+  assert.equal((await R.send(acct("a"), "/api/notes/1")).status, 200);
   assert.equal(n.programs[0].accounts[0].ready, true);
   assert.equal((await R.send(acct("a"), "/api/notes/1")).status, 200);
   assert.match((await hb("pw", "fake/b", "snapshot")).out, /Hello bob/);
@@ -426,6 +445,33 @@ test("service: strangers do not get in", async () => {
   assert.equal(await ws(good.replace("fake/a", "fake/b")), false);
   assert.equal(await post({ "x-hb-key": new URL(good).searchParams.get("key") }), 403);
 });
+test("sidebar: focus stays, the list stays open, everything has a name", async () => {
+  const r = await raw(),
+    { targetId } = await r.send("Target.createTarget", { url: `chrome-extension://${B.EXT_ID}/side.html` }),
+    { sessionId } = await r.send("Target.attachToTarget", { targetId, flatten: true });
+  const js = async (expression) =>
+    (await r.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
+  try {
+    for (let i = 0; i < 40 && !(await js("document.querySelectorAll('#accounts .row').length")); i++) await sleep(50);
+    assert.deepEqual(
+      await js(
+        "[...document.querySelectorAll('button')].map(b=>(b.getAttribute('aria-label')||b.textContent).replace(/, (Agent|Log in)$/,''))",
+      ),
+      ["Account a", "Account b", "Add account", "Pause the agent"],
+    );
+    await js("window.option=document.querySelector('option');document.querySelectorAll('#accounts .row')[0].focus()");
+    await js("act('show',{ref:'fake/a'})");
+    await ask("open", { ref: "fake/b", url: `${url}/?elsewhere` });
+    await js("refresh()");
+    assert.match(await js("document.activeElement.getAttribute('aria-label')"), /^Account a/);
+    assert.equal(await js("option.isConnected"), true);
+    await js("act('close',{ref:'fake/a'})");
+    assert.equal(await js("document.querySelector('#note').className"), "error");
+  } finally {
+    await r.send("Target.closeTarget", { targetId });
+    r.close();
+  }
+});
 test("restart: tabs and logins stay, session cookies too", async () => {
   assert.equal((await hb("restart")).code, 0);
   await sleep(1200);
@@ -483,6 +529,26 @@ test("proxy: scope only, with a restart, and closed when it goes away", async ()
   );
   assert.equal((await R.send(acct("a"), "/api/invoices/1", { anon: true })).status, 401);
   assert.ok(via.length > n + 1);
+  // A connected tool cannot pick another proxy, and cannot reach the debugging port through this one.
+  const c = await R.connect(acct("a"));
+  try {
+    const { browserContextId } = await c.send("Target.createBrowserContext", { proxyServer: "direct://" }),
+      { targetId } = await c.send("Target.createTarget", { url: "about:blank", browserContextId }),
+      { sessionId } = await c.send("Target.attachToTarget", { targetId, flatten: true }),
+      before = via.length,
+      debug = /--remote-debugging-port=(\d+)/.exec(findBraveProcess(B.PROFILE).command)[1];
+    await c.send("Page.navigate", { url: `${url}/api/always` }, sessionId);
+    assert.ok(via.length > before);
+    for (const h of ["127.0.0.1", "0.0.0.0", "localhost"])
+      assert.match(
+        (await c.send("Page.navigate", { url: `http://${h}:${debug}/json/list` }, sessionId)).errorText || "",
+        /ERR_/,
+        h,
+      );
+    assert.ok(!via.some((u) => u.includes(debug)), via.join());
+  } finally {
+    c.close();
+  }
   px.closeAllConnections();
   px.close();
   const seen = app.seen.length;

@@ -8,7 +8,8 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   open them again; no command or script can.
 - **One account per connection.** A tool that connects through `hb cdp` or `hb pw` sees that account's tabs and nothing else: no other
   accounts, extensions, password manager, browser settings or files. Only commands on a fixed list get through. A tab that goes to a
-  settings page is taken away from the tool. Uploads can only come from `~/.hunt-browser/uploads`.
+  settings page is taken away from the tool. Uploads can only come from `~/.hunt-browser/uploads`,
+  and pasting from your clipboard with the keyboard is refused.
 - **No marker, no action.** When a tool connects to a tab, hunt-browser reads in the tab itself which account it belongs to. The marker is
   signed, so one account cannot pretend to be another.
 - **Scope.** Requests the tool sends itself only go to the program's domains. Redirects to other hosts are blocked.
@@ -28,10 +29,9 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   `open`, `login` and `visit`, without the redirects that page makes.
 - **Extensions inside a page.** What a password manager does inside a page of the account, such as filling in a form, is visible to a tool
   that is connected to that page. During a login nothing is connected.
-- **The debugging port.** While Brave is open it listens on a random port on 127.0.0.1. hunt-browser filters its own connections, but
-  web pages cannot reach the port, but
-  another program on your computer that finds it can control the whole browser, even while the agent is paused. Lock your
-  password manager after logging in, and close with `hb stop`.
+- **The debugging port.** While Brave is open it listens on a random port on 127.0.0.1. Web pages cannot reach it, but another program
+  on your computer that finds it can control the whole browser, even while the agent is paused. Lock your password manager after logging
+  in, and close with `hb stop`.
 - **Other users of the same computer.** While Playwright connects, the address with the key of that one account is visible in the list of
   running programs.
 - **Session cookies on disk.** Brave forgets session cookies in containers when it closes. hunt-browser keeps them in
