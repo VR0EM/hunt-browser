@@ -286,24 +286,28 @@ test("a script waiting for the next page does nothing on a settings page, an ext
   ])
     assert.equal(ran(u), false, u);
 });
-test("a browser that never answers: the attempt ends and nothing stays connected", async () => {
-  const net = await import("node:net"),
-    { Cdp } = await import("../lib/cdp.mjs");
-  let open = 0;
-  const all = [];
-  const srv = net.createServer((s) => {
-    open++;
-    all.push(s);
-    s.on("error", () => {}).on("close", () => open--);
-    s.resume();
+test("a browser that answers too late: the attempt ended, so that connection does not stay open", async () => {
+  const http = await import("node:http"),
+    { WebSocketServer } = await import("ws"),
+    { Cdp } = await import("../lib/cdp.mjs"),
+    wss = new WebSocketServer({ noServer: true }),
+    srv = http.createServer();
+  let answer;
+  srv.on("upgrade", (q, sock, head) => {
+    sock.on("error", () => {});
+    answer = () => sock.destroyed || wss.handleUpgrade(q, sock, head, () => {});
   });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
-  await assert.rejects(Cdp.connect(`ws://127.0.0.1:${srv.address().port}`), /No connection/);
-  for (let i = 0; i < 40 && open; i++) await new Promise((r) => setTimeout(r, 50));
-  const left = open;
-  for (const s of all) s.destroy();
-  srv.close();
-  assert.equal(left, 0);
+  try {
+    await assert.rejects(Cdp.connect(`ws://127.0.0.1:${srv.address().port}`), /No connection/);
+    answer();
+    for (let i = 0; i < 60 && wss.clients.size; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(wss.clients.size, 0);
+  } finally {
+    for (const w of wss.clients) w.terminate();
+    srv.closeAllConnections();
+    srv.close();
+  }
 });
 test("a worker tab that failed halfway starts again the next time", async () => {
   const { settle } = await import("../lib/worker.mjs"),
