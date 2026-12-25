@@ -179,10 +179,12 @@ test("gate: no way out through files, settings, extensions, the debugging port o
     await assert.rejects(put(UPLOADS), /must be in/);
 
     // What the human copied last stays out of reach.
+    await c.send("Emulation.setFocusEmulationEnabled", { enabled: true }, s); // the tab may be in the background
     await js("document.body.innerHTML='<textarea></textarea>';document.querySelector('textarea').focus()");
     for (const k of [{ commands: ["paste"] }, { code: "KeyV", key: "v", modifiers: 4 }, { key: "Insert", modifiers: 8 }])
       await assert.rejects(c.send("Input.dispatchKeyEvent", { type: "keyDown", ...k }, s), /clipboard/);
     await c.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyV", key: "v", text: "v" }, s);
+    for (let i = 0; i < 40 && !(await js("document.querySelector('textarea').value")); i++) await sleep(50);
     assert.equal(await js("document.querySelector('textarea').value"), "v");
 
     // The answer is yes, but nothing changes: downloads never go to a folder the tool picks.
