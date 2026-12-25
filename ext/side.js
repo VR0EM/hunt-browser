@@ -13,15 +13,46 @@ let state = null,
   message = "",
   drawn = "";
 
-async function call(name, body = {}) {
-  const r = await fetch(`http://127.0.0.1:${HB.port}/api/${name}`, {
-    method: "POST",
-    headers: { "x-hb-key": HB.key, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d.error || "That did not work");
-  return d;
+// Our key never leaves this page. If hunt-browser was closed, another program could be listening on its port; so the service first
+// proves that it knows the key, we only send signatures that are of no use to anyone else, and every answer is signed as well.
+const service = `http://127.0.0.1:${HB.port}`;
+let nonce = null;
+async function sign(text) {
+  const bytes = (x) => new TextEncoder().encode(x),
+    key = await crypto.subtle.importKey("raw", bytes(HB.key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes(text)))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+async function meet() {
+  const c = crypto.randomUUID(),
+    d = await (await fetch(`${service}/hello?c=${c}`, { method: "POST" })).json(); // POST: only then Brave says that we are the sidebar
+  if (d.proof !== (await sign(`service ${c} ${d.nonce}`))) throw new Error("That is not hunt-browser");
+  nonce = d.nonce;
+}
+async function call(name, body = {}, again = true) {
+  try {
+    if (!nonce) await meet();
+    const text = JSON.stringify(body),
+      signed = await sign(`${nonce} ${name} ${text}`),
+      r = await fetch(`${service}/api/${name}`, {
+        method: "POST",
+        headers: { "x-hb-sign": signed, "content-type": "application/json" },
+        body: text,
+      });
+    if (r.status === 403 && again) {
+      nonce = null; // a new service took over
+      return call(name, body, false);
+    }
+    const answer = await r.text();
+    if (r.headers.get("x-hb-proof") !== (await sign(`answer ${signed} ${answer}`))) throw new Error("That is not hunt-browser");
+    const d = JSON.parse(answer);
+    if (!r.ok) throw Object.assign(new Error(d.error || "That did not work"), { answered: true });
+    return d;
+  } catch (e) {
+    if (!e.answered) nonce = null;
+    throw e;
+  }
 }
 async function act(name, body) {
   if (busy) return;

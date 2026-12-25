@@ -230,6 +230,53 @@ test("hb: unknown options are refused, lists add up", async () => {
   assert.equal(S.account("opt/a").role, "viewer");
   assert.match(hb("diff", "--help").stdout, /hb diff acme a b/);
 });
+test("a note about a window without a real process is no window", async () => {
+  const { openWindow } = await import("../lib/client.mjs"),
+    file = path.join(process.env.HUNT_HOME, "window.json"),
+    note = (pid) => fs.writeFileSync(file, JSON.stringify({ brave: { pid, ws: "ws://x" }, service: { port: 1, key: "k" } }));
+  for (const pid of [0, -1, null]) {
+    note(pid);
+    assert.equal(openWindow(), null);
+  }
+  note(process.pid);
+  assert.ok(openWindow());
+  fs.rmSync(file);
+});
+test("cookies on the marker's domain are refused in every spelling", async () => {
+  const { refusal } = await import("../lib/gate.mjs");
+  for (const domain of [
+    "hunt-browser.invalid",
+    ".HUNT-browser.invalid.",
+    "hunt-browser\u3002invalid",
+    "\uff48unt-browser.invalid",
+  ])
+    assert.match(refusal("Network.setCookie", { name: "account", value: "x", domain }) || "", /belong to hunt-browser/, domain);
+  assert.equal(refusal("Network.setCookie", { name: "a", value: "x", domain: ".app.test" }), null);
+  assert.match(refusal("Fetch.continueRequest", { requestId: "1", url: "file:///etc/hosts" }), /Only http/);
+  assert.equal(refusal("Fetch.continueRequest", { requestId: "1" }), null);
+});
+test("a script waiting for the next page does nothing on a settings page, an extension or a file", async () => {
+  const { onlyOnPages } = await import("../lib/gate.mjs"),
+    { runInNewContext } = await import("node:vm");
+  const ran = (href) => {
+    const box = { location: { href }, did: false };
+    try {
+      runInNewContext(onlyOnPages("const x = 1; did = x === 1"), box);
+    } catch {
+      /* stopped */
+    }
+    return box.did;
+  };
+  for (const u of ["https://app.test/", "http://app.test/?a=file:", "about:blank"]) assert.equal(ran(u), true, u);
+  for (const u of [
+    "file:///etc/hosts",
+    "brave://settings/",
+    "chrome://version/",
+    "chrome-extension://abc/x.html",
+    "devtools://x",
+  ])
+    assert.equal(ran(u), false, u);
+});
 test("two commands at once start one service", async () => {
   const { spawn } = await import("node:child_process"),
     lock = path.join(process.env.HUNT_HOME, "service.lock"),

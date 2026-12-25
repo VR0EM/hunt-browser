@@ -5,11 +5,11 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 ## What it does for you
 
 - **Only a human logs in.** During a login or a pause every connection to the browser is closed. Only the sidebar can
-  open them again; no command or script can.
+  open them again; no command or script can. A pause always wins, also when the browser is still starting or connecting.
 - **One account per connection.** A tool that connects through `hb cdp` or `hb pw` sees that account's tabs and nothing else: no other
   accounts, extensions, password manager, browser settings or files. Only commands on a fixed list get through. A tab that goes to a
-  settings page is taken away from the tool. Uploads can only come from `~/.hunt-browser/uploads`,
-  and pasting from your clipboard with the keyboard is refused.
+  settings page, an extension or a file is taken away from the tool before that page opens, and scripts it left waiting do not run there.
+  Uploads can only come from `~/.hunt-browser/uploads`, and pasting from your clipboard with the keyboard is refused.
 - **No marker, no action.** When a tool connects to a tab, hunt-browser reads in the tab itself which account it belongs to. The marker is
   signed, so one account cannot pretend to be another.
 - **Scope.** Requests the tool sends itself only go to the program's domains. Redirects to other hosts are blocked.
@@ -22,8 +22,7 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 - **It is no cage for a hostile agent.** An agent that can run any command on your computer runs as you: it could imitate the sidebar or
   read your files. The pause and the separation prevent mistakes and accidental access, not deliberate attacks. If you do not trust
   the agent, run it in a separate user account or a virtual machine, and give it only the address from `hb cdp`:
-  its key opens that one account and
-  nothing else.
+  its key opens that one account and nothing else.
 - **Browsing is not limited to the scope.** Once a tab is open, you, Playwright (`hb pw`) and other tools (`hb cdp`) can go anywhere on
   the web. The scope check covers the requests of `as`, `diff`, `run` and `experiment`, with their redirects, and the address you give to
   `open`, `login` and `visit`, without the redirects that page makes.
@@ -37,9 +36,9 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 - **Other users of the same computer.** While Playwright connects, the address with the key of that one account is visible in the list of
   running programs.
 - **Session cookies on disk.** Brave forgets session cookies in containers when it closes. hunt-browser keeps them in
-  `~/.hunt-browser/sessions.json` until the next start. That file is not encrypted. Use this browser for test accounts only.
+  `~/.hunt-browser/sessions.json` until that account is opened again. That file is not encrypted. Use this browser for test accounts only.
 - **The service's key on disk.** While Brave is open, the key of the service is in `~/.hunt-browser`, readable only by you. Whoever can read
-  your files can use it. It changes every time you open Brave.
+  your files can use it. The sidebar never sends its key: it signs its questions and checks that the answers are signed too. It changes every time you open Brave.
 - **Redaction is a safety net,** not a guarantee. Read a report before you send it.
 - **Brave updates.** Adding a container uses the handler behind Brave's own settings page. If an update breaks that, `hb` says so and you
   can add the container by hand in `brave://settings/braveContent`.

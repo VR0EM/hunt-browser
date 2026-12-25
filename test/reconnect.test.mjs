@@ -67,8 +67,8 @@ test("service gone and its port taken: hb says so instead of 'closed'", async ()
   await killService();
   const asked = [],
     other = http.createServer((q, r) => {
-      if (q.headers["x-hb-key"] && !q.headers.origin) asked.push(q.url);
-      r.end("{}");
+      asked.push(q);
+      r.end(JSON.stringify({ nonce: "x", proof: "x" }));
     });
   other.on("error", () => setTimeout(() => other.listen(p, "127.0.0.1"), 50)); // Windows frees the port a little later
   other.listen(p, "127.0.0.1");
@@ -77,11 +77,81 @@ test("service gone and its port taken: hb says so instead of 'closed'", async ()
   const r = await hb("ui");
   assert.equal(r.code, 1);
   assert.match(r.out, /cannot control/);
-  assert.deepEqual(asked, [], "another program never gets our key");
+  await sleep(1700); // the sidebar asks every 1.5 seconds
+  assert.ok(asked.length, "the sidebar did ask who is there");
+  assert.ok(asked.every((q) => !q.headers["x-hb-key"]));
+  // At most one signed question that was still on its way; after that it only asks for a proof, and believes nothing.
+  const signed = asked.filter((q) => q.headers["x-hb-sign"]);
+  assert.ok(signed.length <= 1 && asked.at(-1).url.startsWith("/hello"), asked.map((q) => q.url).join());
   other.closeAllConnections();
   await new Promise((done) => other.close(done));
-  await killService();
+  for (let n = 0; n < 100 && info(); n++) await sleep(100);
+  assert.equal(info(), null, "the service that could not take over leaves by itself");
   assert.match((await hb()).out, /Brave is open/);
+  for (const q of signed)
+    assert.equal(
+      (
+        await fetch(`http://127.0.0.1:${p}${q.url}`, {
+          method: "POST",
+          headers: { origin: q.headers.origin, "x-hb-sign": q.headers["x-hb-sign"] },
+          body: "{}",
+        })
+      ).status,
+      403,
+    );
+});
+test("after an update the open window gets the new sidebar; Playwright finds its way back", async () => {
+  assert.match((await hb("pw", "fake/a", "snapshot")).out, /Hello alice/);
+  const file = path.join(HOME, "ext", "side.js"),
+    now = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, "document.title='old'");
+  await killService();
+  assert.match((await hb("pw", "fake/a", "snapshot")).out, /Hello alice/);
+  assert.equal(fs.readFileSync(file, "utf8"), now);
+  const c = await raw(),
+    side = async () => (await c.send("Target.getTargets")).targetInfos.find((t) => t.url.endsWith("/side.html"));
+  if (await side()) {
+    const { sessionId } = await c.send("Target.attachToTarget", { targetId: (await side()).targetId, flatten: true });
+    let text = "";
+    for (let i = 0; i < 60 && !text.includes("Pause the agent"); i++) {
+      await sleep(50);
+      text = (await c.send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true }, sessionId)).result
+        .value;
+    }
+    assert.match(text, /Pause the agent/);
+  }
+  c.close();
+});
+test("pausing while Brave is still starting: it opens, but nobody stays connected", async () => {
+  const { Engine } = await import("../lib/engine.mjs"),
+    blank = http.createServer((q, r) => r.end("<title>x</title>")).listen(0, "127.0.0.1");
+  await new Promise((r) => blank.on("listening", r));
+  const service = { port: blank.address().port, key: "k" },
+    saved = path.join(HOME, "sessions.json");
+  try {
+    for (const ms of [0, 60, 700]) {
+      await hb("stop");
+      // Saved session cookies make starting take longer; only what was not opened yet may stay on disk.
+      const sid = { name: "x", value: "1", domain: "fake.test", path: "/", session: true };
+      fs.writeFileSync(saved, JSON.stringify({ ...JSON.parse(fs.readFileSync(saved, "utf8")), "fake/gone": [sid] }));
+      const e = new Engine({ origin: `http://127.0.0.1:${service.port}`, config: service, service }, () => {}),
+        starting = e.start();
+      await sleep(ms);
+      await e.pause();
+      await starting;
+      assert.deepEqual([e.running, e.paused, e.cdp.closed], [true, true, true], `after ${ms} ms`);
+      await assert.rejects(e.open("fake/a"), /paused/);
+      assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(saved, "utf8"))), ["fake/gone"]);
+      await e.resume();
+      assert.ok(e.of("fake/a").length);
+      await e.quit();
+    }
+  } finally {
+    blank.closeAllConnections();
+    blank.close();
+  }
+  assert.equal((await hb("ui")).code, 0);
+  await sleep(600);
 });
 test("connection lost, as when the computer sleeps: it comes back; a closed Brave is really closed", async () => {
   await hb("stop");
@@ -117,7 +187,7 @@ test("connection lost, as when the computer sleeps: it comes back; a closed Brav
     for (let n = 0; n < 100 && drops < 4; n++) await sleep(5);
     await e.pause();
     await sleep(300);
-    assert.equal(e.cdp, null);
+    assert.equal(e.cdp.closed, true);
     await e.resume();
     assert.ok(e.of("fake/b").length);
     assert.equal(gone, 0);

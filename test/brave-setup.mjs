@@ -39,12 +39,17 @@ export const raw = async () => {
   const p = /--remote-debugging-port=(\d+)/.exec(findBraveProcess(B.PROFILE)?.command || "")[1];
   return Cdp.connect((await (await fetch(`http://127.0.0.1:${p}/json/version`)).json()).webSocketDebuggerUrl);
 };
+/** Asks something the way the sidebar does. */
+export async function panel(name, body = {}, { key = accountKey(info().key, "sidebar"), signed = name } = {}) {
+  const at = `http://127.0.0.1:${info().port}`,
+    headers = { origin: `chrome-extension://${B.EXT_ID}` },
+    { nonce } = await (await fetch(`${at}/hello?c=12345678`, { method: "POST", headers })).json(),
+    text = JSON.stringify(body);
+  headers["x-hb-sign"] = accountKey(key, `${nonce} ${signed} ${text}`);
+  return fetch(`${at}/api/${name}`, { method: "POST", headers, body: text });
+}
 /** What the button in the sidebar does. */
-export const clickDone = () =>
-  fetch(`http://127.0.0.1:${info().port}/api/resume`, {
-    method: "POST",
-    headers: { "x-hb-key": accountKey(info().key, "sidebar"), origin: `chrome-extension://${B.EXT_ID}` },
-  });
+export const clickDone = () => panel("resume");
 export const state = () => ask("state"),
   H1 = "document.querySelector('h1').textContent";
 test.after(async () => {

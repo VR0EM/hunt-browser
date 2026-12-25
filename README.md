@@ -131,7 +131,8 @@ reports.
 
 - **Browsing is not limited to the scope.** That includes clicks and pages through `hb pw` and `hb cdp`. Only the addresses you give to
   `hb` itself are checked.
-- **Use it for test accounts only.** Session cookies are kept in an unencrypted file on your disk while Brave is closed.
+- **Use it for test accounts only.** Session cookies are kept in an unencrypted file on your disk from closing Brave until the
+  account is opened again.
 - **Lock your password manager after logging in.** Another program on your computer could find Brave's debugging port.
 - **Read every report before you send it.** Tokens and email addresses are removed automatically, but that is a safety net.
 

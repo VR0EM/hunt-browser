@@ -95,6 +95,21 @@ test("an app whose WebSocket is refused has no stream", async () => {
   app.project.members.add("carol");
   assert.match(r.error || "", /opened no stream/);
 });
+test("a stream that was refused never ended; one that comes back is live again", async () => {
+  const c = S.account("demo/c");
+  let ends = 0,
+    lives = 0;
+  const on = { onEnd: () => ends++, onLive: () => lives++ };
+  app.project.members.delete("carol");
+  await R.visit(c, "/p?via=ws", { watch: "/socket", ms: 800, ...on });
+  app.project.members.add("carol");
+  assert.deepEqual([ends, lives], [0, 0]);
+  const v = await R.visit(c, "/p?via=es", { watch: "/events", ...on });
+  app.dropStreams();
+  for (let i = 0; i < 160 && lives < 2; i++) await sleep(50); // an EventSource tries again after a few seconds
+  assert.deepEqual([ends, lives], [1, 2]);
+  await v.close();
+});
 test("requests as the same account can run side by side", async () => {
   const a = S.account("demo/a"),
     all = await Promise.all(["/api/me", "/api/always", "/api/projects/1", "/api/soft"].map((u) => R.send(a, u)));

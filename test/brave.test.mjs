@@ -19,6 +19,7 @@ import {
   hb,
   HOME,
   info,
+  panel,
   R,
   raw,
   S,
@@ -149,7 +150,13 @@ test("gate: no way out through files, settings, extensions, the debugging port o
     // What the human copied last stays out of reach.
     await c.send("Emulation.setFocusEmulationEnabled", { enabled: true }, s); // the tab may be in the background
     await js("document.body.innerHTML='<textarea></textarea>';document.querySelector('textarea').focus()");
-    for (const k of [{ commands: ["paste"] }, { code: "KeyV", key: "v", modifiers: 4 }, { key: "Insert", modifiers: 8 }])
+    for (const k of [
+      { commands: ["paste"] },
+      { code: "Unidentified", key: "v", modifiers: 2 },
+      { key: "Paste" },
+      { code: "KeyV", key: "v", modifiers: 4 },
+      { key: "Insert", modifiers: 8 },
+    ])
       await assert.rejects(c.send("Input.dispatchKeyEvent", { type: "keyDown", ...k }, s), /clipboard/);
     await c.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyV", key: "v", text: "v" }, s);
     for (let i = 0; i < 40 && !(await js("document.querySelector('textarea').value")); i++) await sleep(50);
@@ -203,6 +210,89 @@ test("gate: no way out through files, settings, extensions, the debugging port o
     await r.send("Target.closeTarget", { targetId }).catch(() => {});
     c.close();
     r.close();
+  }
+});
+test("gate: a settings page, an extension or a file in a tab: every tool is cut off before it opens", async () => {
+  const file = path.join(HOME, "secret.html");
+  fs.writeFileSync(file, "<title>file</title><script>1</script><h1>TOPSECRET</h1>");
+  const h = await raw(),
+    where = async (id) => (await h.send("Target.getTargets")).targetInfos.find((t) => t.targetId === id)?.url;
+  try {
+    for (const inside of [
+      `file://${file.replaceAll("\\", "/").replace(/^([A-Z]:)/, "/$1")}`,
+      `chrome-extension://${B.EXT_ID}/side.html`,
+      "brave://version/",
+    ]) {
+      const c = await R.connect(acct("a")),
+        got = [];
+      try {
+        const { targetId } = await c.send("Target.createTarget", { url: `${url}/?first` }),
+          s = (await c.send("Target.attachToTarget", { targetId, flatten: true })).sessionId,
+          human = (await h.send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
+        await c.send("Page.enable", {}, s);
+        await c.send("Runtime.enable", {}, s);
+        await c.send("Runtime.addBinding", { name: "out" }, s);
+        c.on((m) => m.method === "Runtime.bindingCalled" && got.push(m.params.payload));
+        await c.send(
+          "Page.addScriptToEvaluateOnNewDocument",
+          { source: `const mine=1;out(location.href);new Image().src=${JSON.stringify(`${url}/ran?`)}+location.protocol` },
+          s,
+        );
+        await assert.rejects(
+          c.send("Debugger.setBreakpointByUrl", { lineNumber: 0, urlRegex: ".*", condition: "out(location.href)" }, s),
+          /cannot have a condition/,
+        );
+        await assert.rejects(c.send("Page.addScriptToEvaluateOnLoad", { scriptSource: "1" }, s), /not allowed/);
+        // It keeps asking while the human goes there.
+        let busy = true;
+        const asking = (async () => {
+          while (busy && !c.closed) {
+            c.send("Runtime.evaluate", { expression: "location.href", returnByValue: true }, s, 1000).then(
+              (r) => got.push(r.result.value),
+              () => {},
+            );
+            await sleep(1);
+          }
+        })();
+        await c.send("Page.navigate", { url: `${url}/?scripted` }, s);
+        await sleep(300);
+        await h.send("Page.navigate", { url: inside }, human);
+        await sleep(400);
+        busy = false;
+        await asking;
+        assert.match(await where(targetId), /^(file|chrome|chrome-extension):/);
+        assert.ok(got.includes(`${url}/?scripted`), "it did work on the page itself");
+        assert.deepEqual(
+          got.filter((u) => !u.startsWith("http")),
+          [],
+          inside,
+        );
+        await assert.rejects(c.send("Runtime.evaluate", { expression: "1" }, s), /does not belong/);
+        await assert.rejects(c.send("Target.attachToTarget", { targetId, flatten: true }), /does not belong/);
+
+        // Back on a normal page the tab is part of the account again, but its history does not lead to the other page.
+        await h.send("Page.navigate", { url: `${url}/?second` }, human);
+        await sleep(500);
+        const again = (await c.send("Target.attachToTarget", { targetId, flatten: true })).sessionId,
+          { entries, currentIndex } = await c.send("Page.getNavigationHistory", {}, again),
+          all = (await h.send("Page.getNavigationHistory", {}, human)).entries,
+          hidden = all.find((e) => !/^(http|about)/.test(e.url));
+        assert.ok(hidden);
+        assert.ok(entries.every((e) => /^(http|about)/.test(e.url)));
+        assert.match(entries[currentIndex].url, /second/);
+        await assert.rejects(c.send("Page.navigateToHistoryEntry", { entryId: hidden.id }, again), /Only http/);
+        await c.send("Page.navigateToHistoryEntry", { entryId: entries.find((e) => e.url.includes("first")).id }, again);
+        await sleep(300);
+        assert.match(await where(targetId), /first/);
+        await h.send("Target.closeTarget", { targetId });
+      } finally {
+        c.close();
+      }
+    }
+    assert.ok(app.seen.some((x) => x.includes("/ran?http:")));
+    assert.ok(!app.seen.some((x) => /\/ran\?(file|chrome)/.test(x)), "a waiting script did not run there");
+  } finally {
+    h.close();
   }
 });
 test("gate: the same id twice, or nonsense, shows nothing and breaks nothing", async () => {
@@ -354,6 +444,15 @@ test("login and pause: all connections close, the agent cannot continue by itsel
   await assert.rejects(endpoint("fake/a"), /paused/);
   await Promise.all([clickDone(), clickDone(), clickDone()]);
   assert.equal((await state()).paused, false);
+  for (let i = 0; i < 12; i++) {
+    await ask("pause");
+    const done = clickDone(); // and while that is busy, the human pauses again: the pause wins
+    await sleep(i * 2);
+    await ask("pause");
+    await done;
+    assert.equal((await state()).paused, true, `after ${i * 2} ms`);
+    await clickDone();
+  }
   await Promise.all([ask("pause"), sleep(5).then(clickDone)]); // continuing while the pause is still closing things
   assert.equal((await state()).paused, false);
   assert.equal((await R.send(acct("a"), "/api/notes/1")).status, 200);
@@ -382,10 +481,16 @@ test("service: strangers do not get in", async () => {
         q.end("{}");
       });
   const ext = `chrome-extension://${B.EXT_ID}`,
-    panel = accountKey(key, "sidebar");
+    secret = accountKey(key, "sidebar");
   assert.equal(await post({ "x-hb-key": key }), 200);
-  assert.equal(await post({ "x-hb-key": panel, origin: ext }), 200);
-  assert.equal(await post({ "x-hb-key": panel }), 403);
+  assert.equal((await panel("state")).status, 200);
+  assert.equal((await panel("state", {}, { signed: "pause" })).status, 403, "a signature is only good for its own question");
+  assert.equal((await panel("state", {}, { key: "0".repeat(64) })).status, 403);
+  assert.equal(await post({ "x-hb-key": secret, origin: ext }), 403);
+  assert.equal(await post({ "x-hb-key": secret }), 403);
+  const hello = (h) => fetch(`http://127.0.0.1:${p}/hello?c=12345678`, { method: "POST", headers: h });
+  assert.equal((await hello({})).status, 404);
+  assert.equal((await hello({ origin: "https://evil.test" })).status, 403);
   assert.equal(await post({ "x-hb-key": key, origin: ext }), 403);
   assert.equal(await post({}), 403);
   assert.equal(await post({ "x-hb-key": "0".repeat(48) }), 403);
@@ -397,7 +502,7 @@ test("service: strangers do not get in", async () => {
     "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
   ])
     assert.equal(await post({ "x-hb-key": key, origin }), 403, origin);
-  for (const n of ["remove", "quit", "open", "restart"]) assert.equal(await post({ "x-hb-key": panel, origin: ext }, n), 403, n);
+  for (const n of ["remove", "quit", "open", "restart"]) assert.equal((await panel(n)).status, 403, n);
   const ws = (u, o = {}) =>
       new Promise((r) => {
         const w = new WebSocket(u, o);
@@ -487,6 +592,7 @@ test("proxy: scope only, with a restart, and closed when it goes away", async ()
       );
     });
   await new Promise((r) => px.listen(0, "127.0.0.1", r));
+  S.create("fake", ["a"], { domains: ["fake.test", "0.0.0.0"] }); // an address of this computer, in scope
   const r = await hb("proxy", `127.0.0.1:${px.address().port}`);
   assert.equal(r.code, 0, r.out);
   await sleep(600);
@@ -509,6 +615,10 @@ test("proxy: scope only, with a restart, and closed when it goes away", async ()
       debug = /--remote-debugging-port=(\d+)/.exec(findBraveProcess(B.PROFILE).command)[1];
     await c.send("Page.navigate", { url: `${url}/api/always` }, sessionId);
     assert.ok(via.length > before);
+    const own = await c.send("Target.createTarget", { url: "about:blank" }),
+      tab = (await c.send("Target.attachToTarget", { targetId: own.targetId, flatten: true })).sessionId;
+    assert.match((await c.send("Page.navigate", { url: `http://0.0.0.0:${debug}/json/list` }, tab)).errorText || "", /ERR_/);
+    await c.send("Target.closeTarget", { targetId: own.targetId });
     for (const h of ["127.0.0.1", "0.0.0.0", "localhost"])
       assert.match(
         (await c.send("Page.navigate", { url: `http://${h}:${debug}/json/list` }, sessionId)).errorText || "",

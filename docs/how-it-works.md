@@ -53,4 +53,4 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `ext/` | the sidebar |
 
 Your data lives in `~/.hunt-browser`: the browser profile with the logins, the account list, a log of requests without bodies,
-the reports of experiments, and the session cookies while Brave is closed.
+the reports of experiments, and the session cookies of accounts that were not opened since Brave was closed.
