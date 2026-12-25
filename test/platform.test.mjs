@@ -198,7 +198,7 @@ test("launchBrave: macOS uses open unless HUNT_BRAVE is set; Linux and Windows s
     return { fn, seen };
   };
 
-  // macOS default: open -na "Brave Browser" --args ...
+  // macOS default: open -na "/Applications/Brave Browser.app" --args ...
   const opened = [];
   await launchBrave(MAC_BIN, ["--user-data-dir=/x"], {
     platform: "darwin",
@@ -206,7 +206,7 @@ test("launchBrave: macOS uses open unless HUNT_BRAVE is set; Linux and Windows s
     execFileSync: (cmd, args) => opened.push({ cmd, args }),
     spawn: () => assert.fail("spawn should not be called on macOS without HUNT_BRAVE"),
   });
-  assert.deepEqual(opened, [{ cmd: "open", args: ["-na", "Brave Browser", "--args", "--user-data-dir=/x"] }]);
+  assert.deepEqual(opened, [{ cmd: "open", args: ["-na", "/Applications/Brave Browser.app", "--args", "--user-data-dir=/x"] }]);
 
   // macOS with HUNT_BRAVE: spawns the binary directly.
   const macCustom = fakeSpawn("spawn");
