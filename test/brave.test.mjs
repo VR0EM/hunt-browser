@@ -83,15 +83,15 @@ test("gate: a tool only sees its own account", async () => {
     await assert.rejects(c.send("Runtime.evaluate", { expression: "1" }, "made-up"), /does not belong/);
     const seen = [];
     c.on((e) => {
-      if (e.method === "Target.attachedToTarget" || e.method === "Target.targetCreated") seen.push(e.params.targetInfo.url);
+      if (e.method === "Target.attachedToTarget" || e.method === "Target.targetCreated") seen.push(e.params.targetInfo);
     });
     await c.send("Target.setDiscoverTargets", { discover: true });
     await c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     await sleep(700);
     assert.ok(seen.length >= 2);
     assert.ok(
-      seen.every((u) => u.includes("fake.test")),
-      seen.join(),
+      seen.every((t) => mine.some((x) => x.targetId === t.targetId)), // by id: Brave can report a tab without its address
+      JSON.stringify(seen),
     );
   } finally {
     c.close();
