@@ -65,12 +65,19 @@ test("service gone during a pause or a login: only a human can continue", async 
 test("service gone and its port taken: hb says so instead of 'closed'", async () => {
   const { port: p } = info();
   await killService();
-  const other = http.createServer((q, r) => r.end()).listen(p, "127.0.0.1");
+  const asked = [],
+    other = http.createServer((q, r) => {
+      if (q.headers["x-hb-key"] && !q.headers.origin) asked.push(q.url);
+      r.end("{}");
+    });
+  other.on("error", () => setTimeout(() => other.listen(p, "127.0.0.1"), 50)); // Windows frees the port a little later
+  other.listen(p, "127.0.0.1");
   await new Promise((r) => other.on("listening", r));
   assert.match((await hb()).out, /cannot control/);
   const r = await hb("ui");
   assert.equal(r.code, 1);
   assert.match(r.out, /cannot control/);
+  assert.deepEqual(asked, [], "another program never gets our key");
   other.closeAllConnections();
   await new Promise((done) => other.close(done));
   await killService();
