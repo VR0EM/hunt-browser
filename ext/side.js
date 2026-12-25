@@ -1,0 +1,152 @@
+// Sidebar: pick an account, log in, pause the agent. Nothing else.
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+let state = null,
+  chosen = localStorage.getItem("program"),
+  current = null,
+  busy = false,
+  message = "",
+  drawn = "";
+
+async function call(name, body = {}) {
+  const r = await fetch(`http://127.0.0.1:${HB.port}/api/${name}`, {
+    method: "POST",
+    headers: { "x-hb-key": HB.key, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || "That did not work");
+  return d;
+}
+async function act(name, body) {
+  if (busy) return;
+  busy = true;
+  message = "";
+  draw();
+  try {
+    return await call(name, body);
+  } catch (e) {
+    message = e.message;
+  } finally {
+    busy = false;
+    await refresh();
+  }
+}
+/** Which account does the front tab belong to? undefined = not a normal page, null = outside every account. */
+async function look() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return { ref: undefined };
+  const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === tab.id);
+  return { ref: target && state?.tabs[target.id], url: tab.url || "" };
+}
+async function refresh() {
+  try {
+    state = await call("state");
+    const was = current?.ref;
+    current = await look();
+    if (current.ref && current.ref !== was) chosen = current.ref.split("/")[0]; // follow the tab the human is looking at
+  } catch {
+    state = null;
+  }
+  draw();
+}
+function outside() {
+  // a page of a program, open outside every account: do not log in there
+  if (!state || state.paused || current?.ref !== null || !/^https?:/.test(current.url)) return false;
+  const h = new URL(current.url).hostname;
+  return state.programs.some((p) => p.domains.some((d) => h === d || h.endsWith(`.${d}`)));
+}
+function row(a) {
+  const li = el("li"),
+    b = el("button", "row"),
+    dot = el("span", "dot");
+  dot.style.background = a.color;
+  if (current?.ref === a.ref) b.setAttribute("aria-current", "true");
+  b.append(
+    dot,
+    el("span", "", a.label),
+    el("span", "role", a.role || ""),
+    el("span", "end", a.busy ? "Agent" : state.login === a.ref ? "Logging in" : a.ready ? "" : "Log in"),
+  );
+  b.disabled = busy;
+  b.onclick = () => act(a.ready || (state.paused && state.login !== a.ref) ? "show" : "login", { ref: a.ref });
+  li.append(b);
+  if (!a.ready && a.alias && (current?.ref === a.ref || state.login === a.ref)) {
+    // Click the address itself to copy it; it belongs to the account, so it sits in the same box.
+    const copy = el("button", "alias", a.alias);
+    copy.title = "Copy address";
+    copy.setAttribute("aria-label", `Copy ${a.alias}`);
+    copy.onclick = async () => {
+      await navigator.clipboard.writeText(a.alias);
+      copy.textContent = "Copied";
+      copy.classList.add("done");
+      setTimeout(() => {
+        copy.textContent = a.alias;
+        copy.classList.remove("done");
+      }, 1400);
+    };
+    li.classList.add("group");
+    if (current?.ref === a.ref) li.classList.add("on");
+    li.append(copy);
+  }
+  return li;
+}
+function draw() {
+  // Only redraw when something changed, otherwise focus jumps and it flickers.
+  const now = JSON.stringify([state && { ...state, tabs: 0, epoch: 0 }, chosen, current?.ref, outside(), busy, message]);
+  if (now === drawn) return;
+  drawn = now;
+  const focus = document.activeElement?.closest?.("#accounts li"),
+    at = focus ? [...$("accounts").children].indexOf(focus) : -1;
+  const programs = state?.programs || [],
+    p = programs.find((x) => x.name === chosen) || programs[0];
+  $("program").hidden = !p;
+  $("program").replaceChildren(
+    ...programs.map((x) => {
+      const o = el("option", "", x.name);
+      o.selected = x === p;
+      return o;
+    }),
+  );
+  $("accounts").replaceChildren(...(p?.accounts || []).map(row));
+  if (at >= 0) $("accounts").children[at]?.querySelector("button").focus();
+  $("add").hidden = !p;
+  $("add").disabled = busy || !!state?.paused;
+  $("note").textContent = !state
+    ? "No connection to hunt-browser. Start it with: hb ui"
+    : message ||
+      (!p
+        ? "No programs yet. Add one with: hb new"
+        : outside()
+          ? "This tab belongs to no account. Do not log in here; pick an account above."
+          : "");
+  const c = $("control");
+  c.hidden = !state;
+  if (!state) return;
+  c.disabled = busy;
+  c.className = `row${state.login ? " main" : ""}`;
+  c.textContent = state.login ? "Done logging in" : state.paused ? "Let the agent continue" : "Pause the agent";
+}
+$("program").onchange = (e) => {
+  chosen = e.target.value;
+  localStorage.setItem("program", chosen);
+  draw();
+};
+$("add").onclick = async () => {
+  const made = await act("create", { program: $("program").value });
+  if (made) await act("login", { ref: made.ref });
+};
+$("control").onclick = () => act(state.paused ? "resume" : "pause");
+chrome.tabs.onActivated.addListener(refresh);
+chrome.tabs.onUpdated.addListener((_, i) => {
+  if (i.url || i.status === "complete") refresh();
+});
+setInterval(() => {
+  if (!busy && !document.hidden) refresh();
+}, 1500);
+refresh();

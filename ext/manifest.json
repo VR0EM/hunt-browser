@@ -1,0 +1,24 @@
+{
+ "manifest_version": 3,
+ "name": "Hunt",
+ "version": "1.0",
+ "description": "Sidebar with test accounts",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyVgqZ2DV34uVKuDKjC/FgV9XPtuSXPpj+IQ2WniL6ffzcnNHY72ldXSuRWIGrZWoH/GWYE802TPFCN2vhx1O+IWOKixVeNQOgb6ldIzc5X9Mu/IkKSQNwqPSyN2j+bL6mWHv5Va395TDY4hvLgParB9hRNnihBKRKoOVurYdQsNZjrnQu9cO+PCNDwpEquBOukaPcpjArLXjTVDsb2zOqf4byWz+sUyzaHn+6hs4vC0gX7upxpGNeEMmhvYNXZjEoNKVV4A/Vbang1xUzYhtnX8uGW/RBh3tqgzvBBGOPwri+aM36hRVHhZLpw+3m1rxLDsCEnLyJytlUh/YYKHmSQIDAQAB",
+ "permissions": [
+  "sidePanel",
+  "tabs",
+  "debugger"
+ ],
+ "host_permissions": [
+  "http://127.0.0.1/*"
+ ],
+ "background": {
+  "service_worker": "bg.js"
+ },
+ "action": {
+  "default_title": "Hunt"
+ },
+ "side_panel": {
+  "default_path": "side.html"
+ }
+}
