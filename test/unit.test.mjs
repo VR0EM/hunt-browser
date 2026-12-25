@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 process.env.HUNT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hb-unit-"));
 const S = await import("../lib/store.mjs");
 const { judge } = await import("../lib/request.mjs");
@@ -44,7 +45,7 @@ test("account: alias, color, no duplicates", () => {
   const [a, b] = ["acme/a", "acme/b"].map((r) => S.account(r));
   assert.equal(a.alias, "you+acme-a@example.com");
   assert.notEqual(a.color, b.color);
-  assert.equal(fs.statSync(path.join(S.HOME, "registry.json")).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(S.HOME, "registry.json")).mode & 0o777, 0o600);
 });
 test("redact removes tokens and keeps the rest", () => {
   const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123";
@@ -101,13 +102,15 @@ test("the extension id matches the key in the manifest", async () => {
 test("shared programs file: mandatory proxy, fixed domains, never skipped silently", async () => {
   const { execFileSync } = await import("node:child_process"),
     file = path.join(S.HOME, "programs.json");
+  const storeUrl = pathToFileURL(path.join(import.meta.dirname, "..", "lib", "store.mjs")).href,
+    braveUrl = pathToFileURL(path.join(import.meta.dirname, "..", "lib", "brave.mjs")).href;
   const run = (code) =>
     execFileSync(
       process.execPath,
       [
         "--input-type=module",
         "-e",
-        `const S = await import(${JSON.stringify(path.join(import.meta.dirname, "../lib/store.mjs"))}), B = await import(${JSON.stringify(path.join(import.meta.dirname, "../lib/brave.mjs"))}); try { ${code} } catch (e) { console.log("ERR " + e.message); }`,
+        `const S = await import(${JSON.stringify(storeUrl)}), B = await import(${JSON.stringify(braveUrl)}); try { ${code} } catch (e) { console.log("ERR " + e.message); }`,
       ],
       { env: { ...process.env, HUNT_PROGRAMS: file } },
     ).toString();

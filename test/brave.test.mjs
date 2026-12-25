@@ -13,6 +13,7 @@ process.env.HUNT_BRAVE_ARGS = JSON.stringify(["--host-resolver-rules=MAP fake.te
 const S = await import("../lib/store.mjs"),
   B = await import("../lib/brave.mjs"),
   R = await import("../lib/request.mjs"),
+  { findBraveProcess } = await import("../lib/platform.mjs"),
   { ask, info, endpoint } = await import("../lib/service.mjs");
 const app = await start(),
   port = new URL(app.url).port,
@@ -37,9 +38,7 @@ async function evalIn(l, expression) {
   }
 }
 const raw = async () => {
-  const p = /--remote-debugging-port=(\d+)/.exec(
-    (await import("node:child_process")).execFileSync("ps", ["-o", "command=", "-p", String(B.pid())]).toString(),
-  )[1];
+  const p = /--remote-debugging-port=(\d+)/.exec(findBraveProcess(B.PROFILE)?.command || "")[1];
   return B.Cdp.connect((await (await fetch(`http://127.0.0.1:${p}/json/version`)).json()).webSocketDebuggerUrl);
 };
 const state = () => ask("state"),
@@ -299,7 +298,7 @@ test("restart: tabs and logins stay, session cookies too", async () => {
   assert.equal(fs.existsSync(path.join(HOME, "sessions.json")), false);
   await hb("stop");
   assert.equal(B.pid(), 0);
-  assert.equal(fs.statSync(path.join(HOME, "sessions.json")).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(HOME, "sessions.json")).mode & 0o777, 0o600);
   const u = await hb("ui");
   assert.equal(u.code, 0, u.out);
   await B.sleep(1000);
