@@ -12,7 +12,8 @@ A small service starts with Brave and stops with it. It holds the only connectio
 
 Brave does not tell tools which container a tab is in, and silently opens a tab outside every container when a name is unknown. That
 would make your own data look like a leak. So every container gets a marker cookie on a domain that cannot exist
-(`hunt-browser.invalid`, never sent anywhere), and hunt-browser reads it before every action.
+(`hunt-browser.invalid`, never sent anywhere), signed with a key that never leaves your computer.
+hunt-browser reads it before it opens, uses or hands out a tab.
 
 ## Why not just an extension?
 
@@ -47,4 +48,5 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `lib/debloat.mjs` | hiding Brave's extras |
 | `ext/` | the sidebar |
 
-Your data lives in `~/.hunt-browser`: the browser profile with the logins, the account list, and a log of requests without bodies.
+Your data lives in `~/.hunt-browser`: the browser profile with the logins, the account list, a log of requests without bodies,
+the reports of experiments, and the session cookies while Brave is closed.

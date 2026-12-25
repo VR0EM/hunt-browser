@@ -6,7 +6,7 @@ Issues and pull requests are welcome. For something large, open an issue first s
 npm ci --ignore-scripts
 npm run test:unit   # fast, no browser
 npm test            # opens real Brave windows with a fake app and a temporary profile
-npm run lint        # npm run format fixes the layout
+npm run lint        # npm run format fixes the formatting
 ```
 
 - Tests never touch your own `~/.hunt-browser`.

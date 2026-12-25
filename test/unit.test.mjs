@@ -80,6 +80,14 @@ test("PAC: only in-scope domains use the proxy, without a fallback", async () =>
   for (const h of ["acme.test", "APP.acme.test"]) assert.equal(f("", h), "PROXY 127.0.0.1:8080", h);
   for (const h of ["notacme.test", "acme.test.evil.com", "vault.example.org"]) assert.equal(f("", h), "DIRECT", h);
   assert.equal(find({ programs })("", "acme.test"), "DIRECT");
+  // A trailing dot is the same host, so it may not slip past a mandatory proxy; an excluded domain is not ours to intercept.
+  assert.equal(f("", "app.acme.test."), "PROXY 127.0.0.1:8080");
+  const g = find({
+    programs: { acme: { domains: ["acme.test"], exclude: ["status.acme.test"], accounts: {} } },
+    settings: { proxy: { address: "127.0.0.1:8080" } },
+  });
+  assert.equal(g("", "a.status.acme.test"), "DIRECT");
+  assert.equal(g("", "app.acme.test"), "PROXY 127.0.0.1:8080");
 });
 test("the proxy address is checked", () => {
   for (const x of ["burp", "127.0.0.1", "a b:80", "x:99999", 'x";:80']) assert.throws(() => S.setProxy(x), S.HbError, x);
@@ -139,6 +147,17 @@ test("experiments: plans that prove nothing are refused", async () => {
   no(plan([{ ...get, expct: 200 }]), /unknown field "expct"/);
   no(plan([{ as: "z", request: "GET /p" }]), /does not exist/);
   no(plan([{ as: "a", request: "GET /p", stream: "/s" }]), /exactly one/);
+  const got = { as: "c", receives: "{mark1}" };
+  no(plan([stream, put, got, { as: "c", mustNotReceive: "{mark1}" }]), /already received/);
+  no(
+    plan([
+      { ...get, headers: { "X-Team": "1" } },
+      { as: "c", request: "GET /p", expect: "denied" },
+    ]),
+    /refusal proves nothing/,
+  );
+  no(plan([get, { as: "c", request: "GET /p", expect: "denied", lacks: "secret" }]), /normally gives "secret"/);
+  no(plan([get], { cleanup: [{ ...get, expect: "denied" }] }), /has to work/);
   assert.deepEqual(
     check(plan([get, { as: "c", request: "GET /p", expect: "denied" }])).accounts.map((a) => a.label),
     ["a", "c"],
@@ -160,6 +179,8 @@ test("experiments: a session check that answers the same without a login does no
   assert.equal(loggedIn(r(200, '{"now":1}'), r(200, '{"now":2}')), false);
   assert.equal(loggedIn(r(401, "{}"), r(401, "{}")), false);
   assert.equal(loggedIn(r(200, "{}"), r(401, "{}")), true);
+  assert.equal(loggedIn(r(200, "{}"), { error: "Failed to fetch" }), false);
+  assert.equal(loggedIn(r(200, "{}"), { error: "redirected to login.test", blocked: true }), true);
 });
 
 test("debloat: sets our values, and off only takes back what is still ours", async () => {
@@ -173,4 +194,53 @@ test("debloat: sets our values, and off only takes back what is still ours", asy
   assert.equal(off.brave.ai_chat.show_toolbar_button, undefined);
   assert.equal(off.brave.playlist.enabled, true);
   assert.deepEqual(debloatProfile({}, false), {});
+});
+
+test("redact: headers, cookies and form fields", () => {
+  for (const [text, gone] of [
+    ["Authorization: Bearer abc.def-1234567890", "abc.def"],
+    ["Authorization: Basic dXNlcjpwYXNzMTIz", "dXNlcj"],
+    ['{"authorization":"opaque-value-1"}', "opaque"],
+    ["Cookie: sid=1; theme=dark", "sid"],
+    ["password=hunter22&user=a", "hunter22"],
+  ])
+    assert.ok(!S.redact(text).includes(gone), text);
+  for (const text of ["Basic information about the project", "Bearer authentication is used"]) assert.equal(S.redact(text), text);
+});
+test("verdict: the owner's data with another time or request number is still a leak", async () => {
+  const { judge } = await import("../lib/verdict.mjs"),
+    r = (who, o) => ({ who, status: 200, type: "application/json", hash: JSON.stringify(o), length: 9, body: JSON.stringify(o) });
+  const invoice = { id: 7, owner: "alice", total: 120, at: 1 };
+  assert.equal(judge(r("a", invoice), r("b", { ...invoice, at: 2 })).leak, true);
+  assert.equal(judge(r("a", invoice), r("b", { id: 8, owner: "bob", total: 5, at: 2 })).leak, false);
+  assert.equal(judge(r("a", { id: 1, name: "alice", plan: "free" }), r("b", { id: 2, name: "bob", plan: "free" })).leak, false);
+});
+test("hb: unknown options are refused, lists add up", async () => {
+  const { spawnSync } = await import("node:child_process"),
+    hb = (...a) =>
+      spawnSync(process.execPath, [path.join(import.meta.dirname, "../hb.mjs"), ...a], { encoding: "utf8", env: process.env });
+  assert.match(hb("new", "opt", "a", "--domain", "opt.test").stderr, /Unknown option --domain/);
+  assert.equal(hb("new", "opt", "a", "--domains", "opt.test", "--domains", "opt.example", "--role", "admin").status, 0);
+  assert.deepEqual(S.program("opt").domains, ["opt.test", "opt.example"]);
+  hb("new", "opt", "a", "--role", "viewer");
+  assert.equal(S.account("opt/a").role, "viewer");
+  assert.match(hb("diff", "--help").stdout, /hb diff acme a b/);
+});
+test("two commands at once start one service", async () => {
+  const { spawn } = await import("node:child_process"),
+    code = `import(${JSON.stringify(new URL("../lib/client.mjs", import.meta.url).href)}).then(async (c)=>{await c.ask("state");console.log(c.info().pid)})`;
+  const run = () =>
+    new Promise((r) => {
+      let out = "";
+      const p = spawn(process.execPath, ["--input-type=module", "-e", code], { env: process.env });
+      p.stdout.on("data", (d) => (out += d));
+      p.on("close", () => r(out.trim()));
+    });
+  const pids = await Promise.all([run(), run(), run(), run()]);
+  try {
+    assert.match(pids[0], /^\d+$/);
+    assert.equal(new Set(pids).size, 1, pids.join());
+  } finally {
+    for (const p of new Set(pids)) if (p) process.kill(+p);
+  }
 });

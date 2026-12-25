@@ -4,21 +4,24 @@
 
 [![test](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml/badge.svg)](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml)
 
-One Brave window with all your bug bounty test accounts. You log in, your AI agent (or your own scripts) drives each account
+One Brave window with all your bug bounty test accounts. You log in; your AI agent or your own scripts drive each account
 separately.
 
 Testing access control means switching between accounts all day: a second browser, an incognito window, another profile.
-hunt-browser puts every account in its own Brave container with its own color, in one window. Your extensions, such as a password
-manager, work in all of them.
+hunt-browser puts every account in its own Brave container with its own color, in one window.
+
+It uses its own Brave profile in `~/.hunt-browser`, so your normal Brave stays as it is. Install the extensions you need there once,
+such as a password manager, and they work in every account.
 
 ![The hunt-browser window with the sidebar](docs/window.png)
 
 > **Only test what you are allowed to test.** Use it on programs that invite you to, within their scope and rules, with accounts you
-> own. If a program forbids automation, do not use `sweep` or `experiment` there.
+> own. If a program forbids automation or AI, that also counts for `sweep`, `experiment` and an agent that uses `hb pw`. Check every
+> lead by hand before you report it.
 
 ## What it does
 
-- **Separate logins, one window.** Every account has its own cookies and tab color. A calm sidebar shows who is who.
+- **Separate logins, one window.** Every account has its own cookies and tab color. A small sidebar shows who is who.
 - **Built for an agent, with you in control.** Logging in is always done by a human. While you log in the agent is paused, and only a
   click in the sidebar lets it continue.
 - **Each tool sees one account.** Playwright, your scripts or an agent get a filtered connection to that account's tabs. Other
@@ -38,32 +41,36 @@ npm ci --ignore-scripts
 npm link        # gives you the command hb
 ```
 
+Does `npm link` ask for more rights? Skip it and write `node hb.mjs` instead of `hb`. If PowerShell refuses to run `hb`, use `hb.cmd`.
+
 Just installed Brave? Open it once yourself first, so that macOS can ask whether you trust it.
 
 Works on macOS, Linux and Windows. Every change is tested with a real Brave on all three; daily use so far is on macOS. On Linux you
-need Brave's own package (deb or rpm): the Snap and Flatpak versions cannot reach the profile folder. Is Brave somewhere else? Set
-`HUNT_BRAVE` to its program file.
+need Brave's own package (deb or rpm): the Snap and Flatpak versions cannot reach the profile folder. If Brave is installed somewhere
+else, set `HUNT_BRAVE` to the path of its program file.
 
 ## Start
 
 ```sh
-hb mail you@example.com                                     # aliases become you+acme-a@example.com
+hb mail you@example.com                                     # optional: aliases like you+acme-a@example.com
 hb new acme a b --url https://app.example.com --domains example.com
 hb debloat on                                               # optional: hide Brave's AI, Rewards, Wallet, VPN and News
 hb ui
 ```
 
-Click an account with "Log in", sign up or log in, and click **Done logging in**. Then:
+List more domains with a comma: `--domains example.com,example.org`. Subdomains are included.
+
+Click account a in the sidebar, sign up or log in, and click **Done logging in**. Do the same for b. Then:
 
 ```sh
 hb pw acme/a snapshot                  # drive the tab with any Playwright CLI command
-hb net acme/a 15                       # see which API requests the app makes
+hb net acme/a --reload                 # see which API requests the app makes
 hb diff acme a b GET /api/items/1 --anon --auth
 hb run acme sweep a b --auth           # repeat every GET request of A's app as B
 ```
 
-`hb help` lists everything. "B gets exactly the same as A" is a lead, not a finding: check that the data is private to A, and that a
-route that should be closed really refuses B.
+`hb help` lists everything. "B gets exactly the same as A" is a lead, not a finding: check by hand that the
+data really belongs to A alone and is not meant for everyone.
 
 ## Experiments
 
@@ -80,11 +87,11 @@ steps in a small file, look at the plan with `hb experiment file.mjs`, and run i
 Lead: Step 11: C still received new data, 0.3 s after a normal request was denied.
 ```
 
-You also get a report with a timeline, the controls and the steps to reproduce. A run whose controls fail is called invalid instead of
-safe. See [docs/experiments.md](docs/experiments.md).
+You also get a report with a timeline, the controls and the steps to reproduce. A run whose controls fail is called "invalid",
+never "closed". See [docs/experiments.md](docs/experiments.md).
 
-Try it without touching anyone's server: `npm run demo` starts a fake app with a real bug, then run
-`hb experiment examples/access-removed.mjs --go`.
+Try it without touching anyone's server: `npm run demo` starts a fake app with a real bug. Then run
+`hb experiment examples/access-removed.mjs --go` in a second terminal.
 
 ## Your own scripts
 
@@ -94,11 +101,18 @@ Put `scripts/<name>.mjs` next to `sweep.mjs` with
 
 ## Proxy
 
-`hb proxy 127.0.0.1:8080` sends all in-scope domains through Burp or Caido (import their certificate, or give `--pin`). Everything else
-goes direct. If the proxy goes away, nothing reaches the target.
+`hb proxy 127.0.0.1:8080` sends all in-scope domains through Burp or Caido and leaves everything else alone. If the proxy stops,
+requests to the target fail instead of going around it.
+
+Import the proxy's certificate in this Brave profile, or let Brave accept only that certificate with `--pin`. That is the SHA-256 of
+its public key:
+
+```sh
+openssl x509 -inform der -in cacert.der -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
+```
 
 Does a program require a header on every request? Let a proxy add it, and list the program in a JSON file. Set `HUNT_PROGRAMS` to that
-file and those programs can never skip the proxy:
+file and those programs can never skip the proxy. You still create their accounts with `hb new acme a b`, without `--domains`.
 
 ```json
 { "_proxy": { "address": "127.0.0.1:8080" }, "acme": { "domains": ["example.com"], "exclude": ["status.example.com"] } }
@@ -107,17 +121,18 @@ file and those programs can never skip the proxy:
 ## Using it with an AI agent
 
 Any agent that can run shell commands can use `hb`. A good instruction to start with: "Use `hb help`. Never log in yourself; ask me and
-use `hb login`. Show me the plan before you use `--go` or `--write`."
+use `hb login`. Stay inside the program's scope, also with `hb pw`. Show me the plan before you use `--go` or `--write`."
 
-For other tools, `hb cdp acme/a` prints a CDP address that only shows that account. It contains a key, so keep it out of chats and
+For other tools, `hb cdp acme/a` prints a CDP URL that only shows that account. It contains a key, so keep it out of chats and
 reports.
 
 ## Before you use it
 
-- **Browsing is not limited to the scope,** only the requests the tool sends itself are.
+- **Browsing is not limited to the scope.** That includes clicks and pages through `hb pw` and `hb cdp`. Only the addresses you give to
+  `hb` itself are checked.
 - **Use it for test accounts only.** Session cookies are kept in an unencrypted file on your disk while Brave is closed.
 - **Lock your password manager after logging in.** Another program on your computer could find Brave's debugging port.
-- **Read every report before you send it.** Tokens and addresses are removed automatically, but that is a safety net.
+- **Read every report before you send it.** Tokens and email addresses are removed automatically, but that is a safety net.
 
 The full list is in [docs/security.md](docs/security.md).
 

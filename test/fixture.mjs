@@ -66,6 +66,12 @@ export async function start({ port = 0, leaky = true } = {}) {
       return r.end();
     }
     if (u.pathname === "/api/me") return me ? j(200, { name: me }) : j(401, {});
+    if (u.pathname === "/api/moved") {
+      r.writeHead(302, { location: "/api/projects/1" });
+      return r.end();
+    }
+    // As GraphQL does it: always 200, also when it refuses.
+    if (u.pathname === "/api/soft") return j(200, project.members.has(me) ? { owner: "alice" } : { errors: ["no access"] });
     if (u.pathname === "/api/always") return j(200, { ok: true });
     if (u.pathname === "/api/secret") return j(200, { access_token: "supersecret-1234567890", name: me }); // fake value, pragma: allowlist secret
     const m = u.pathname.match(/^\/api\/(invoices|notes|bearer)\/(\d+)$/);
@@ -137,6 +143,10 @@ export async function start({ port = 0, leaky = true } = {}) {
   });
   await new Promise((r, no) => srv.once("error", no).listen(port, "127.0.0.1", r));
   app.url = `http://127.0.0.1:${srv.address().port}`;
+  app.dropStreams = () => {
+    for (const s of streams) s.end();
+    streams.clear();
+  };
   app.stop = () => {
     for (const w of wss.clients) w.terminate();
     for (const s of [srv, other]) {

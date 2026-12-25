@@ -8,5 +8,5 @@ export default [
     files: ["ext/**"],
     languageOptions: { sourceType: "script", globals: { ...globals.browser, chrome: "readonly", HB: "readonly" } },
   },
-  { rules: { "no-unused-expressions": "off" } },
+  { rules: { "no-unused-expressions": "off", "no-use-before-define": ["error", { functions: false, variables: false }] } },
 ];

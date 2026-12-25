@@ -18,8 +18,10 @@ const paint = (hex, s) => {
 const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s),
   bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const print = (...a) => console.log(...a);
-const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin"]);
-function parse(argv) {
+const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin"]),
+  SWITCH = new Set(["anon", "auth", "full", "go", "help", "reload", "write", "yes"]),
+  LIST = new Set(["domains", "exclude"]);
+function parse(argv, any) {
   const pos = [],
     flags = { header: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -28,8 +30,10 @@ function parse(argv) {
       pos.push(argv[i]);
       continue;
     }
+    if (!any && !VALUE.has(m[1]) && !SWITCH.has(m[1])) S.fail(`Unknown option --${m[1]}. See: hb help`);
     const v = VALUE.has(m[1]) ? (m[2] ?? argv[++i] ?? S.fail(`--${m[1]} needs a value`)) : true;
-    m[1] === "header" ? flags.header.push(v) : (flags[m[1]] = v);
+    if (m[1] === "header") flags.header.push(v);
+    else flags[m[1]] = LIST.has(m[1]) && flags[m[1]] ? `${flags[m[1]]},${v}` : v;
   }
   return { pos, flags };
 }
@@ -72,7 +76,8 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb ui                               open Brave with the sidebar      (hb stop closes everything)
   hb mail you@example.com             address the aliases are made from
 
-  hb new acme a b --url https://app.example.com --domains example.com [--exclude ...] [--role editor]
+  hb new acme a b --url https://app.example.com --domains example.com,example.org
+                                      (--exclude <domains>, --role editor; run it again to change these)
   hb login acme/a [url]               show the tab and pause the agent; a human logs in and clicks "Done logging in"
   hb open acme | acme/a [url]         open a tab in that account
   hb front acme/a   hb close acme/a   bring to front, close tabs (login stays)
@@ -85,11 +90,13 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb cdp acme/a                       address for another CDP tool; it only sees this account
   hb net acme/a [seconds]             follow API requests (--reload reloads the app)
   hb as acme/b GET /api/x             one request as that account      (--auth --write --data --header --anon --full)
-  hb diff acme a b GET /api/x         same request as a, b, ...        (--auth --anon)
-  hb run acme <script> a b            your own tools from scripts/
+  hb diff acme a b GET /api/x         same request as a, b, ...        (--auth --anon --header --full)
+  hb run acme sweep a b               every GET request of a's app as b (--auth --anon --max 40)
+  hb run acme <script> a b            your own script from scripts/
   hb experiment file.mjs              show the plan of an experiment   (--go runs it, --out <dir> for the report)
+  hb version
 
-  --auth adds the login headers the app itself uses. Requests outside the scope are refused.`;
+  --auth adds the login headers the app itself uses; it needs an open tab of the app. Requests outside the scope are refused.`;
 
 const commands = {
   help: () => print(HELP),
@@ -137,7 +144,7 @@ const commands = {
       exclude: list(f.exclude),
       role: f.role,
     });
-    if (!made.length) print("Those accounts already existed; url and scope are updated.");
+    if (!made.length) print("Those accounts already existed; what you gave is updated.");
     for (const l of made) {
       const a = S.account(`${name}/${l}`);
       print(`${paint(a.color, ` ${l} `)} ${a.ref}  ${a.alias || "(no alias: set hb mail first)"}`);
@@ -215,9 +222,10 @@ const commands = {
         `${String(r.status || "...").padEnd(4)}${r.method.padEnd(7)}${S.redact(r.url)}${r.op ? `  (${r.op})` : ""}${r.auth.length ? dim(`  ${r.auth.join(", ")}`) : ""}`,
       );
     print(dim(`${w.requests.length} requests in scope`));
+    if (!w.requests.length && !flags.reload) print("Nothing happened in the app. Use it meanwhile, or add --reload.");
   },
   async as({ pos: [ref, method, url], flags: f }) {
-    if (!url) [method, url] = ["GET", method];
+    if (!url) [method, url] = ["GET", method || S.fail("Which address? For example: hb as acme/a GET /api/me")];
     const { send } = await import("./lib/request.mjs");
     const a = S.account(ref);
     const h = headers(f.header);
@@ -225,12 +233,13 @@ const commands = {
     const r = await send(a, url, { method, body: f.data, headers: h, auth: f.auth, anon: f.anon, write: f.write });
     print(`${paint(f.anon ? "#555555" : a.color, ` ${r.who} `)}`);
     show(r, f.full);
+    if (f.auth && !f.anon && !r.auth.length) print(dim("No login headers found: is a tab of the app open in this account?"));
     if (r.error) process.exitCode = 1;
   },
   async diff({ pos: [name, ...rest], flags: f }) {
     const { compare } = await import("./lib/request.mjs");
     const url = rest.pop();
-    const method = /^[A-Z]+$/.test(rest.at(-1) || "") ? rest.pop() : "GET";
+    const method = /^([A-Z]+|get|head|options)$/.test(rest.at(-1) || "") ? rest.pop().toUpperCase() : "GET";
     const accts = rest.map((l) => S.account(`${name}/${l}`));
     const out = await compare(accts, url, { method, anon: f.anon, auth: f.auth, headers: headers(f.header) });
     out.forEach((r, i) => {
@@ -268,12 +277,13 @@ try {
     const { playwright } = await import("./lib/playwright.mjs");
     await playwright(S.account(raw[0]), raw.slice(1)); // everything after the account goes to Playwright unchanged
   } else {
-    const f = Object.hasOwn(commands, cmd) ? commands[cmd] : S.fail(`Unknown command "${cmd}". See: hb help`);
-    await f(parse(raw));
+    const f = Object.hasOwn(commands, cmd) ? commands[cmd] : S.fail(`Unknown command "${cmd}". See: hb help`),
+      args = parse(raw, cmd === "run");
+    await (args.flags.help ? commands.help : f)(args);
   }
 } catch (e) {
   console.error(e instanceof S.HbError || !process.env.HUNT_DEBUG ? e.message : e);
   process.exitCode = 1;
 }
 if (["as", "diff", "run", "experiment"].includes(cmd)) await (await import("./lib/index.mjs")).done();
-process.exit();
+process.stdout.write("", () => process.exit()); // on Windows a pipe may still be busy

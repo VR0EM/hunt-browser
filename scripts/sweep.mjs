@@ -1,6 +1,5 @@
 // hb run <program> sweep <owner> <other> [...] [--anon] [--auth] [--max 40]
 // Reloads the owner's app, collects the GET requests it makes itself, and repeats those as the others.
-export const help = "repeats every GET request of a's app as b, c, ...";
 export default async function ({ accounts, flags, compare, Watcher, print, redact }) {
   // One watcher per account, so the login headers are fetched once instead of for every request.
   const watchers = Object.fromEntries(await Promise.all(accounts.map(async (a) => [a.ref, await Watcher.start(a)])));

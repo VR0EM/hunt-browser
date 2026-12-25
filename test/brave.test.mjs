@@ -15,7 +15,7 @@ const S = await import("../lib/store.mjs"),
   R = await import("../lib/index.mjs"),
   { Cdp, sleep } = await import("../lib/cdp.mjs"),
   { findBraveProcess } = await import("../lib/platform.mjs"),
-  { ask, info, endpoint } = await import("../lib/client.mjs");
+  { accountKey, ask, info, endpoint } = await import("../lib/client.mjs");
 const app = await start(),
   port = new URL(app.url).port,
   url = `http://fake.test:${port}`;
@@ -46,7 +46,7 @@ const raw = async () => {
 const clickDone = () =>
   fetch(`http://127.0.0.1:${info().port}/api/resume`, {
     method: "POST",
-    headers: { "x-hb-key": info().key, origin: `chrome-extension://${B.EXT_ID}` },
+    headers: { "x-hb-key": accountKey(info().key, "sidebar"), origin: `chrome-extension://${B.EXT_ID}` },
   });
 const state = () => ask("state"),
   H1 = "document.querySelector('h1').textContent";
@@ -129,6 +129,121 @@ test("gate: a tool only sees its own account", async () => {
     c.close();
     r.close();
   }
+});
+test("gate: no way out through files, settings, extensions, the debugging port or the marker", async () => {
+  const c = await R.connect(acct("a")),
+    r = await raw(),
+    secret = path.join(HOME, "private.txt"),
+    { UPLOADS } = await import("../lib/gate.mjs");
+  fs.writeFileSync(secret, "private");
+  fs.mkdirSync(UPLOADS, { recursive: true });
+  fs.writeFileSync(path.join(UPLOADS, "ok.txt"), "may be uploaded");
+  if (process.platform !== "win32") fs.symlinkSync(secret, path.join(UPLOADS, "link.txt"));
+  const { targetId } = await c.send("Target.createTarget", { url: "about:blank" }),
+    { sessionId: s } = await c.send("Target.attachToTarget", { targetId, flatten: true });
+  const js = async (expression) =>
+    (await c.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, s)).result.value;
+  try {
+    const { browserContextId } = await c.send("Target.createBrowserContext", {});
+    for (const u of [
+      `file://${secret}`,
+      "brave://settings",
+      "chrome://version",
+      `chrome-extension://${B.EXT_ID}/config.js`,
+      `view-source:${url}`,
+    ]) {
+      await assert.rejects(c.send("Page.navigate", { url: u }, s), /Only http/, u);
+      await assert.rejects(c.send("Network.loadNetworkResource", { url: u, options: {} }, s), /Only http/, u);
+      await assert.rejects(c.send("Target.createTarget", { url: u }), /Only http/, u);
+      await assert.rejects(c.send("Target.createTarget", { url: u, browserContextId }), /Only http/, u);
+    }
+    assert.deepEqual((await c.send("Target.getBrowserContexts")).browserContextIds, [browserContextId]);
+
+    // The debugging port lists the tabs of every account.
+    const debug = /--remote-debugging-port=(\d+)/.exec(findBraveProcess(B.PROFILE).command)[1];
+    for (const h of ["127.0.0.1", "localhost", "0.0.0.0", "[::1]"])
+      assert.match((await c.send("Page.navigate", { url: `http://${h}:${debug}/json/list` }, s)).errorText || "", /ERR_/, h);
+
+    await c.send("Page.navigate", { url }, s);
+    await sleep(500);
+    await js("document.body.innerHTML='<input type=file>'");
+    const { result } = await c.send("Runtime.evaluate", { expression: "document.querySelector('input')" }, s),
+      put = (f) => c.send("DOM.setFileInputFiles", { files: [f], objectId: result.objectId }, s),
+      drag = { type: "drop", x: 1, y: 1, data: { items: [], files: [secret], dragOperationsMask: 1 } };
+    for (const f of [secret, path.join(UPLOADS, "..", "private.txt"), path.join(UPLOADS, "link.txt")])
+      await assert.rejects(put(f), /must be in/, f);
+    await assert.rejects(c.send("Input.dispatchDragEvent", drag, s), /must be in/);
+    await put(path.join(UPLOADS, "ok.txt"));
+    assert.equal(await js("document.querySelector('input').files[0].text()"), "may be uploaded");
+
+    const cookie = { name: "account", value: "fake/b", secure: true };
+    for (const x of [
+      { url: "https://hunt-browser.invalid/" },
+      { url: "https://HUNT-BROWSER.invalid./" },
+      { url: "https://x.hunt-browser.invalid/", domain: ".hunt-browser.invalid" },
+    ]) {
+      await assert.rejects(c.send("Network.setCookie", { ...cookie, ...x }, s), /belong to hunt-browser/);
+      await assert.rejects(c.send("Network.setCookies", { cookies: [{ ...cookie, ...x }] }, s), /belong to hunt-browser/);
+      await assert.rejects(c.send("Network.deleteCookies", { name: "account", ...x }, s), /belong to hunt-browser/);
+    }
+    for (const m of ["Network.clearBrowserCookies", "Storage.clearDataForOrigin", "Tracing.start", "Security.disable"])
+      await assert.rejects(c.send(m, {}, s), /not allowed|does not work per account/, m);
+
+    // Whoever writes a marker anyway, here with full access, still becomes nobody else.
+    const { sessionId: full } = await r.send("Target.attachToTarget", { targetId, flatten: true }),
+      mark = async () => (await r.send("Network.getCookies", { urls: ["https://hunt-browser.invalid/"] }, full)).cookies[0].value,
+      own = await mark();
+    const write = (value) =>
+      r.send(
+        "Network.setCookie",
+        { name: "account", value, url: "https://hunt-browser.invalid/", secure: true, httpOnly: true, expires: 9999999999 },
+        full,
+      );
+    for (const forged of ["fake/b", own.replace("fake/a", "fake/b")]) {
+      await write(forged);
+      await assert.rejects(c.send("Target.getTargetInfo", { targetId }), /does not belong/);
+    }
+    await write(own);
+    await c.send("Target.getTargetInfo", { targetId });
+
+    // The human opens the settings in this tab: the tool loses it at once.
+    const lost = new Promise((ok) => c.on((e) => e.method === "Target.targetDestroyed" && ok(e.params.targetId)));
+    await r.send("Page.navigate", { url: "chrome://version" }, full);
+    assert.equal(await lost, targetId);
+    await assert.rejects(c.send("Runtime.evaluate", { expression: "1" }, s), /does not belong/);
+    await assert.rejects(c.send("Target.attachToTarget", { targetId, flatten: true }), /does not belong/);
+    await c.send("Target.disposeBrowserContext", { browserContextId });
+  } finally {
+    await r.send("Target.closeTarget", { targetId }).catch(() => {});
+    c.close();
+    r.close();
+  }
+});
+test("gate: the same id twice, or nonsense, shows nothing and breaks nothing", async () => {
+  const w = new WebSocket(await endpoint("fake/a")),
+    got = [];
+  await new Promise((ok) => w.on("open", ok));
+  w.on("message", (d) => got.push(JSON.parse(d)));
+  for (let i = 0; i < 20; i++) w.send(JSON.stringify({ id: 1, method: "Target.getTargets" }));
+  w.send(JSON.stringify({ id: 1, method: "Browser.getVersion" }));
+  for (let i = 0; i < 40 && got.length < 21; i++) await sleep(50);
+  assert.equal(got.length, 21);
+  assert.ok(got.every((m) => m.id === 1));
+  const urls = got.flatMap((m) => m.result.targetInfos || []).map((t) => t.url);
+  assert.equal(urls.length, 40);
+  assert.ok(
+    urls.every((u) => u.includes("fake.test")),
+    [...new Set(urls)].join(),
+  );
+  for (const bad of ["null", "1", "[]", "{}", '{"id":1}', '{"id":1,"method":"x","params":1}', "{"]) {
+    const x = new WebSocket(await endpoint("fake/a"));
+    await new Promise((ok) => x.on("open", ok));
+    const closed = new Promise((ok) => x.on("close", ok));
+    x.send(bad);
+    await closed;
+  }
+  w.close();
+  assert.equal((await state()).running, true);
 });
 test("a tab outside every account belongs to nobody", async () => {
   const r = await raw();
@@ -247,6 +362,12 @@ test("login and pause: all connections close, the agent cannot continue by itsel
   await clickDone();
   const n = await state();
   assert.equal(n.paused, false);
+  // Everything at once must not leave a second connection or a half-open door.
+  await Promise.all([ask("pause"), ask("pause"), ask("open", { ref: "fake/b" }).catch(() => {})]);
+  assert.equal((await state()).paused, true);
+  await assert.rejects(endpoint("fake/a"), /paused/);
+  await Promise.all([clickDone(), clickDone(), clickDone()]);
+  assert.equal((await state()).paused, false);
   assert.equal(n.programs[0].accounts[0].ready, true);
   assert.equal((await R.send(acct("a"), "/api/notes/1")).status, 200);
   assert.match((await hb("pw", "fake/b", "snapshot")).out, /Hello bob/);
@@ -271,9 +392,12 @@ test("service: strangers do not get in", async () => {
         );
         q.end("{}");
       });
-  const ext = `chrome-extension://${B.EXT_ID}`;
+  const ext = `chrome-extension://${B.EXT_ID}`,
+    panel = accountKey(key, "sidebar");
   assert.equal(await post({ "x-hb-key": key }), 200);
-  assert.equal(await post({ "x-hb-key": key, origin: ext }), 200);
+  assert.equal(await post({ "x-hb-key": panel, origin: ext }), 200);
+  assert.equal(await post({ "x-hb-key": panel }), 403);
+  assert.equal(await post({ "x-hb-key": key, origin: ext }), 403);
   assert.equal(await post({}), 403);
   assert.equal(await post({ "x-hb-key": "0".repeat(48) }), 403);
   assert.equal(await post({ "x-hb-key": key }, "state", "evil.test"), 403);
@@ -284,7 +408,7 @@ test("service: strangers do not get in", async () => {
     "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
   ])
     assert.equal(await post({ "x-hb-key": key, origin }), 403, origin);
-  for (const n of ["remove", "quit", "open", "restart"]) assert.equal(await post({ "x-hb-key": key, origin: ext }, n), 403, n);
+  for (const n of ["remove", "quit", "open", "restart"]) assert.equal(await post({ "x-hb-key": panel, origin: ext }, n), 403, n);
   const ws = (u, o = {}) =>
       new Promise((r) => {
         const w = new WebSocket(u, o);

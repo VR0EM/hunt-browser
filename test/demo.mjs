@@ -17,4 +17,4 @@ In another terminal:
   hb experiment examples/access-removed.mjs         shows the plan
   hb experiment examples/access-removed.mjs --go    runs it
 
-Ctrl-C stops the app. Remove the accounts with: hb rm demo/a --yes; hb rm demo/c --yes`);
+Ctrl-C stops the app. Remove the accounts with: hb rm demo/a --yes && hb rm demo/c --yes`);

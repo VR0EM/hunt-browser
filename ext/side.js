@@ -66,27 +66,32 @@ function row(a) {
     b = el("button", "row"),
     dot = el("span", "dot");
   dot.style.background = a.color;
+  dot.setAttribute("aria-hidden", "true");
   if (current?.ref === a.ref) b.setAttribute("aria-current", "true");
-  b.append(
-    dot,
-    el("span", "", a.label),
-    el("span", "role", a.role || ""),
-    el("span", "end", a.busy ? "Agent" : state.login === a.ref ? "Logging in" : a.ready ? "" : "Log in"),
-  );
+  const status = a.busy ? "Agent" : state.login === a.ref ? "Logging in" : a.ready ? "" : "Log in";
+  b.append(dot, el("span", "", a.label), el("span", "role", a.role || ""), el("span", "end", status));
+  b.setAttribute("aria-label", [`Account ${a.label}`, a.role, status].filter(Boolean).join(", "));
   b.disabled = busy;
-  b.onclick = () => act(a.ready || (state.paused && state.login !== a.ref) ? "show" : "login", { ref: a.ref });
+  b.onclick = () => act(a.ready ? "show" : "login", { ref: a.ref });
   li.append(b);
-  if (!a.ready && a.alias && (current?.ref === a.ref || state.login === a.ref)) {
+  if (a.alias && (state.login === a.ref || (!a.ready && current?.ref === a.ref))) {
     // Click the address itself to copy it; it belongs to the account, so it sits in the same box.
     const copy = el("button", "alias", a.alias);
     copy.title = "Copy address";
     copy.setAttribute("aria-label", `Copy ${a.alias}`);
     copy.onclick = async () => {
-      await navigator.clipboard.writeText(a.alias);
+      try {
+        await navigator.clipboard.writeText(a.alias);
+      } catch {
+        message = "Could not copy. Select the address by hand.";
+        return draw();
+      }
       copy.textContent = "Copied";
+      copy.setAttribute("aria-label", "Copied");
       copy.classList.add("done");
       setTimeout(() => {
         copy.textContent = a.alias;
+        copy.setAttribute("aria-label", `Copy ${a.alias}`);
         copy.classList.remove("done");
       }, 1400);
     };
@@ -102,7 +107,8 @@ function draw() {
   if (now === drawn) return;
   drawn = now;
   const focus = document.activeElement?.closest?.("#accounts li"),
-    at = focus ? [...$("accounts").children].indexOf(focus) : -1;
+    at = focus ? [...$("accounts").children].indexOf(focus) : -1,
+    kind = document.activeElement?.className.split(" ")[0]; // the account itself, or its address
   const programs = state?.programs || [],
     p = programs.find((x) => x.name === chosen) || programs[0];
   $("program").hidden = !p;
@@ -114,17 +120,21 @@ function draw() {
     }),
   );
   $("accounts").replaceChildren(...(p?.accounts || []).map(row));
-  if (at >= 0) $("accounts").children[at]?.querySelector("button").focus();
+  if (at >= 0) {
+    const li = $("accounts").children[at];
+    (li?.querySelector(`.${kind}`) || li?.querySelector("button"))?.focus();
+  }
   $("add").hidden = !p;
   $("add").disabled = busy || !!state?.paused;
   $("note").textContent = !state
     ? "No connection to hunt-browser. Start it with: hb ui"
     : message ||
       (!p
-        ? "No programs yet. Add one with: hb new"
+        ? "No programs yet. Run hb in a terminal to see how to add one."
         : outside()
           ? "This tab belongs to no account. Do not log in here; pick an account above."
           : "");
+  $("note").classList.toggle("error", !state || !!message);
   const c = $("control");
   c.hidden = !state;
   if (!state) return;

@@ -85,6 +85,9 @@ ul {
   opacity: 0.5;
   cursor: default;
 }
+.row.quiet:disabled {
+  opacity: 0.75;
+}
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
@@ -168,6 +171,9 @@ ul {
   color: var(--soft);
   overflow-wrap: anywhere;
 }
+#note.error {
+  color: light-dark(#b3261e, #ffb4ab);
+}
 #note:empty {
   display: none;
 }
@@ -180,4 +186,10 @@ footer {
   font-weight: 500;
   color: light-dark(#fff, #14233a);
   background: light-dark(#0a64d6, #8cc1ff);
+}
+#control.main:hover {
+  background: light-dark(#0956b8, #a6cfff);
+}
+#control.main:focus-visible {
+  outline-offset: 2px;
 }

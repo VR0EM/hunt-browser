@@ -3,8 +3,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch: # run it by hand after a Brave update
 concurrency:
-  group: ${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -23,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        suite: [brave, experiment]
+        suite: [brave, experiment, controls]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -46,6 +47,7 @@ jobs:
         run: choco install brave -y --no-progress
       - run: npm ci --ignore-scripts
       - name: Unit tests
+        if: matrix.suite == 'brave'
         run: npm run test:unit
       - name: Browser tests (Linux)
         if: runner.os == 'Linux'
