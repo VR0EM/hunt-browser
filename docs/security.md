@@ -32,6 +32,8 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 - **The debugging port.** While Brave is open it listens on a random port on 127.0.0.1. Web pages cannot reach it, but another program
   on your computer that finds it can control the whole browser, even while the agent is paused. Lock your password manager after logging
   in, and close with `hb stop`.
+- **The bar at the top of Brave.** "You are using an unsupported command-line flag: --host-resolver-rules" is Brave's standard text for such
+  options. This one is ours: it keeps web pages away from the debugging port. You can close the bar.
 - **Other users of the same computer.** While Playwright connects, the address with the key of that one account is visible in the list of
   running programs.
 - **Session cookies on disk.** Brave forgets session cookies in containers when it closes. hunt-browser keeps them in
