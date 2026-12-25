@@ -351,6 +351,41 @@ test("a busy service is asked again, a question that may have arrived is not", a
     srv.close();
   }
 });
+test("an old lock is taken over by one command, however many try at the same moment", async () => {
+  const { Worker } = await import("node:worker_threads"),
+    N = 4,
+    ROUNDS = 150,
+    base = path.join(process.env.HUNT_HOME, "race"),
+    shared = new Int32Array(new SharedArrayBuffer(4 * (ROUNDS * 2)));
+  for (let i = 0; i < ROUNDS; i++) {
+    fs.writeFileSync(`${base}${i}`, "");
+    fs.utimesSync(`${base}${i}`, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+  }
+  const code = `const { workerData: w } = require("node:worker_threads");
+    import(w.client).then(({ lock }) => {
+      for (let i = 0; i < w.ROUNDS; i++) {
+        Atomics.add(w.shared, i * 2, 1); // everyone starts each round together
+        while (Atomics.load(w.shared, i * 2) < w.N);
+        if (lock(w.base + i)) Atomics.add(w.shared, i * 2 + 1, 1);
+      }
+    });`;
+  const client = new URL("../lib/client.mjs", import.meta.url).href;
+  await Promise.all(
+    Array.from(
+      { length: N },
+      () =>
+        new Promise((r, no) =>
+          new Worker(code, { eval: true, workerData: { client, base, shared, N, ROUNDS } }).on("error", no).on("exit", r),
+        ),
+    ),
+  );
+  const winners = Array.from({ length: ROUNDS }, (_, i) => shared[i * 2 + 1]);
+  assert.ok(
+    winners.every((n) => n <= 1),
+    `winners per round: ${winners.join("")}`,
+  );
+  assert.ok(winners.filter((n) => n === 1).length > ROUNDS / 2);
+});
 test("two commands at once start one service", async () => {
   const { spawn } = await import("node:child_process"),
     lock = path.join(process.env.HUNT_HOME, "service.lock"),
