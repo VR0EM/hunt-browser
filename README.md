@@ -35,7 +35,7 @@ npm ci --ignore-scripts
 npm link        # gives you the command hb
 ```
 
-PLATFORMS
+Built and used on macOS. Linux and Windows support is new and still being tested.
 
 ## Start
 
