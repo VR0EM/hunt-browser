@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import * as S from "./lib/store.mjs";
 import { sleep } from "./lib/brave.mjs";
 import { ask, endpoint } from "./lib/service.mjs";
@@ -50,31 +51,49 @@ const each = async (refs, f) => {
   await Promise.all(accts.map(f));
 };
 
+// Resolves @playwright/cli's JS entry from its package.json so we run it with node on every platform (avoiding .cmd on Windows).
+function playwrightCli() {
+  const dir = path.join(import.meta.dirname, "node_modules", "@playwright", "cli");
+  try {
+    const { bin } = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    const rel = typeof bin === "string" ? bin : bin?.["playwright-cli"];
+    const entry = rel && path.resolve(dir, rel);
+    return entry && fs.existsSync(entry) ? entry : null;
+  } catch {
+    return null;
+  }
+}
+
 // These commands print cookies, tokens or login headers. Those do not belong in a chat or log.
 const LEAKY = /^(cookie-(list|get)|(local|session)storage-(list|get)|state-save|request|request-headers|response-headers)$/;
 async function pw(acct, args) {
   if (LEAKY.test(args.find((x) => !x.startsWith("-")) || "") && process.env.HUNT_SHOW_SECRETS !== "1")
-    S.fail(
-      `That command prints cookies or tokens of ${acct.ref}. Use hb net or hb as. Really needed? Put HUNT_SHOW_SECRETS=1 in front.`,
-    );
+    S.fail(`That command prints cookies or tokens of ${acct.ref}. Use hb net or hb as. Really needed? Set HUNT_SHOW_SECRETS=1.`);
   const url = await endpoint(acct.ref);
   const st = await ask("state"),
     it = st.programs.flatMap((p) => p.accounts).find((a) => a.ref === acct.ref);
   if (!it.tabs) await ask("open", { ref: acct.ref });
   const cwd = path.join(S.HOME, "work"),
-    bin = path.join(import.meta.dirname, "node_modules/.bin/playwright-cli"),
+    cli = playwrightCli(),
     name = acct.ref.replace("/", "-");
-  if (!fs.existsSync(bin)) S.fail(`The Playwright CLI is missing. Run: npm --prefix ${import.meta.dirname} ci --ignore-scripts`);
+  if (!cli) S.fail(`The Playwright CLI is missing. Run: npm --prefix "${import.meta.dirname}" ci --ignore-scripts`);
   fs.mkdirSync(path.join(cwd, ".playwright"), { recursive: true, mode: 0o700 });
   fs.writeFileSync(
-    path.join(cwd, ".playwright/cli.config.json"),
+    path.join(cwd, ".playwright", "cli.config.json"),
     JSON.stringify({
       filePaths: "absolute",
       codegen: "none",
       redactUrlParams: ["access_token", "id_token", "refresh_token", "token", "code", "state"],
     }),
   );
-  const run = (a, stdio) => spawnSync(bin, [`-s=${name}`, ...a], { cwd, stdio, encoding: "utf8", timeout: 90000 });
+  const run = (a, stdio) =>
+    spawnSync(process.execPath, [cli, `-s=${name}`, ...a], {
+      cwd,
+      stdio,
+      encoding: "utf8",
+      timeout: 90000,
+      windowsHide: stdio !== "inherit",
+    });
   // After a pause or restart the old link is dead; then we attach again.
   const now = `${new URL(url).port}:${st.epoch}`,
     mark = path.join(cwd, `${name}.attached`),
@@ -88,11 +107,14 @@ async function pw(acct, args) {
   if (known !== now) {
     run(["detach"], "ignore");
     const r = run(["attach", `--cdp=${url}`], "pipe");
-    if (r.status) S.fail(`Playwright could not attach: ${(r.stdout + r.stderr).replaceAll(url, "[address]").slice(0, 400)}`);
+    if (r.error || r.status)
+      S.fail(
+        `Playwright could not attach: ${(r.error?.message || (r.stdout || "") + (r.stderr || "")).replaceAll(url, "[address]").slice(0, 400)}`,
+      );
     fs.writeFileSync(mark, now, { mode: 0o600 });
   }
   const r = run(args, "inherit");
-  if (r.status) {
+  if (r.error || r.status) {
     fs.rmSync(mark, { force: true });
     process.exitCode = r.status || 1;
   }
@@ -296,7 +318,7 @@ const commands = {
       .filter((x) => x.endsWith(".mjs"))
       .map((x) => x.slice(0, -4));
     if (!have.includes(script)) S.fail(`Pick a script: ${have.join(", ")}`);
-    const m = await import(path.join(dir, `${script}.mjs`));
+    const m = await import(pathToFileURL(path.join(dir, `${script}.mjs`)).href);
     const R = await import("./lib/request.mjs");
     await m.default({
       program: S.program(name),

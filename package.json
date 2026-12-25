@@ -6,7 +6,7 @@
     "hb": "./hb.mjs"
   },
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.mjs\"",
     "demo": "node test/demo.mjs"
   },
   "dependencies": {
@@ -16,7 +16,9 @@
   "version": "0.1.0",
   "license": "MIT",
   "os": [
-    "darwin"
+    "darwin",
+    "linux",
+    "win32"
   ],
   "engines": {
     "node": ">=22"

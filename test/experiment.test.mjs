@@ -162,7 +162,7 @@ test("command: the plan sends nothing, --go writes a report", async () => {
   assert.equal(g.code, 0, g.o);
   assert.match(g.o, /Lead: .*still received new data/);
   if (process.env.SHOW) console.log(`${p.o}\n${g.o}\n${fs.readFileSync(path.join(out, "report.md"), "utf8")}`);
-  assert.equal(fs.statSync(path.join(out, "report.md")).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(out, "report.md")).mode & 0o777, 0o600);
 });
 test("no tabs are left behind", async () => {
   await R.done();
