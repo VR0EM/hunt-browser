@@ -95,6 +95,22 @@ test("an app whose WebSocket is refused has no stream", async () => {
   app.project.members.add("carol");
   assert.match(r.error || "", /opened no stream/);
 });
+test("a page that cannot open its tab leaves no connection behind", async () => {
+  const { Cdp } = await import("../lib/cdp.mjs"),
+    { send } = Cdp.prototype,
+    used = new Set();
+  Cdp.prototype.send = function (m, ...rest) {
+    used.add(this);
+    return m === "Target.createTarget" ? Promise.reject(new Error("no tab")) : send.call(this, m, ...rest);
+  };
+  try {
+    await assert.rejects(R.visit(S.account("demo/a"), "/p?via=ws", { watch: "/socket" }), /no tab/);
+  } finally {
+    Cdp.prototype.send = send;
+  }
+  assert.ok(used.size);
+  assert.ok([...used].every((c) => c.closed));
+});
 test("a stream that was refused never ended; one that comes back is live again", async () => {
   const c = S.account("demo/c");
   let ends = 0,

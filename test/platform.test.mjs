@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { braveBinary, findBravePid, findBraveProcess, launchBrave, parseBraveProcess, setMode } from "../lib/platform.mjs";
 
 const MAC_BIN = "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser";
@@ -257,4 +260,25 @@ test("setMode: calls chmodSync on POSIX and skips Windows", () => {
     ["/tmp/ext", 0o700],
     ["/tmp/ext", 0o700],
   ]);
+});
+
+test("findBraveProcess: HUNT_BRAVE may be a link; macOS lists where it leads", { skip: process.platform === "win32" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hb-link-"));
+  try {
+    const real = path.join(fs.realpathSync(dir), "Real Brave"),
+      link = path.join(dir, "brave");
+    fs.writeFileSync(real, "");
+    fs.symlinkSync(real, link);
+    const find = (command) =>
+      findBraveProcess("/p", {
+        platform: "darwin",
+        env: { HUNT_BRAVE: link },
+        execFileSync: () => `  42 ${command} --user-data-dir=/p --x`,
+      })?.pid;
+    assert.equal(find(real), 42);
+    assert.equal(find(link), 42);
+    assert.equal(find("/other/Brave"), undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

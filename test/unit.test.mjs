@@ -92,6 +92,15 @@ test("PAC: only in-scope domains use the proxy, without a fallback", async () =>
     pin = "A".repeat(43) + "=";
   assert.equal(pins({ programs, settings: { proxy: { address: "127.0.0.1:8080", pin } } }), pin);
 });
+test("PAC: the debugging port never goes through a proxy, also when this computer is in scope", async () => {
+  const { pac, notThrough } = await import("../lib/brave.mjs"),
+    reg = { programs: { acme: { domains: ["127.0.0.1"], accounts: {} } }, settings: { proxy: { address: "127.0.0.1:8080" } } },
+    f = new Function(`${notThrough(pac(reg), 4321)};return FindProxyForURL`)();
+  for (const u of ["http://127.0.0.1:4321/json", "ws://127.0.0.1:4321/x", "http://127.0.0.1:4321"])
+    assert.equal(f(u, "127.0.0.1"), "DIRECT", u);
+  for (const u of ["http://127.0.0.1:43210/", "http://127.0.0.1/:4321/"])
+    assert.equal(f(u, "127.0.0.1"), "PROXY 127.0.0.1:8080", u);
+});
 test("the proxy address is checked", () => {
   for (const x of ["burp", "127.0.0.1", "a b:80", "x:99999", 'x";:80']) assert.throws(() => S.setProxy(x), S.HbError, x);
   S.setProxy("127.0.0.1:8080");
@@ -276,6 +285,67 @@ test("a script waiting for the next page does nothing on a settings page, an ext
     "devtools://x",
   ])
     assert.equal(ran(u), false, u);
+});
+test("a browser that never answers: the attempt ends and nothing stays connected", async () => {
+  const net = await import("node:net"),
+    { Cdp } = await import("../lib/cdp.mjs");
+  let open = 0;
+  const all = [];
+  const srv = net.createServer((s) => {
+    open++;
+    all.push(s);
+    s.on("error", () => {}).on("close", () => open--);
+    s.resume();
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  await assert.rejects(Cdp.connect(`ws://127.0.0.1:${srv.address().port}`), /No connection/);
+  for (let i = 0; i < 40 && open; i++) await new Promise((r) => setTimeout(r, 50));
+  const left = open;
+  for (const s of all) s.destroy();
+  srv.close();
+  assert.equal(left, 0);
+});
+test("a worker tab that failed halfway starts again the next time", async () => {
+  const { settle } = await import("../lib/worker.mjs"),
+    w = { page: null, real: false };
+  for (const broken of ["Emulation.setScriptExecutionDisabled", "Page.navigate", "Runtime.evaluate"]) {
+    w.c = {
+      send: async (m) => {
+        if (m === broken) throw new Error("gone");
+        return m === "Runtime.evaluate" ? { result: { value: "" } } : {};
+      },
+    };
+    await assert.rejects(settle(w, "https://app.test", "a"), /gone/);
+    assert.equal(w.page, null, broken);
+  }
+});
+test("a busy service is asked again, a question that may have arrived is not", async () => {
+  const http = await import("node:http"),
+    { ask, INFO } = await import("../lib/client.mjs"),
+    got = [];
+  let answers = [];
+  const srv = http.createServer((q, r) => {
+    if (q.url === "/api/ping") return r.end("{}");
+    got.push(q.url);
+    const status = answers.shift();
+    if (!status) return q.socket.destroy();
+    r.writeHead(status);
+    r.end(JSON.stringify(status === 503 ? { error: "busy" } : { fine: true }));
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  fs.writeFileSync(INFO, JSON.stringify({ port: srv.address().port, key: "k", pid: process.pid }));
+  try {
+    answers = [503, 503, 200];
+    assert.deepEqual(await ask("open"), { fine: true });
+    assert.equal(got.length, 3);
+    got.length = 0;
+    await assert.rejects(ask("open"), /did not answer/); // the connection broke after the question arrived
+    assert.equal(got.length, 1);
+  } finally {
+    fs.rmSync(INFO, { force: true });
+    srv.closeAllConnections();
+    srv.close();
+  }
 });
 test("two commands at once start one service", async () => {
   const { spawn } = await import("node:child_process"),

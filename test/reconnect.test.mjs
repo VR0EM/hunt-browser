@@ -160,11 +160,15 @@ test("connection lost, as when the computer sleeps: it comes back; a closed Brav
   await new Promise((r) => blank.on("listening", r));
   const service = { port: blank.address().port, key: "k" };
   let gone = 0,
-    drops = 0;
+    drops = 0,
+    early;
   const e = new Engine(
     { origin: `http://127.0.0.1:${service.port}`, config: service, service },
     () => gone++,
-    () => drops++,
+    () => {
+      drops++;
+      early = e.back(0); // someone who cannot wait
+    },
   );
   try {
     await e.start();
@@ -174,7 +178,8 @@ test("connection lost, as when the computer sleeps: it comes back; a closed Brav
     for (let i = 1; i <= 3; i++) {
       e.cdp.close();
       for (let n = 0; n < 100 && drops < i; n++) await sleep(20);
-      await e.back();
+      assert.equal(await early, false, "not back yet, and it says so");
+      assert.equal(await e.back(), true);
       assert.ok(e.of("fake/b").length);
       assert.equal(drops, i);
     }
