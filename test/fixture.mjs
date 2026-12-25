@@ -6,6 +6,8 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
 
+// Nobody is there to click the macOS keychain question on a build server.
+export const CI_ARGS = process.env.CI && process.platform === "darwin" ? ["--use-mock-keychain"] : [];
 export async function start({ port = 0, leaky = true } = {}) {
   const users = { alice: 1, bob: 2, carol: 3 },
     byLetter = { a: "alice", b: "bob", c: "carol" };

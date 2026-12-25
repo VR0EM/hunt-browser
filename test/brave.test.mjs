@@ -7,9 +7,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import WebSocket from "ws";
-import { start } from "./fixture.mjs";
+import { CI_ARGS, start } from "./fixture.mjs";
 const HOME = (process.env.HUNT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hb-brave-")));
-process.env.HUNT_BRAVE_ARGS = JSON.stringify(["--host-resolver-rules=MAP fake.test 127.0.0.1"]);
+process.env.HUNT_BRAVE_ARGS = JSON.stringify(["--host-resolver-rules=MAP fake.test 127.0.0.1", ...CI_ARGS]);
 const S = await import("../lib/store.mjs"),
   B = await import("../lib/brave.mjs"),
   R = await import("../lib/request.mjs"),

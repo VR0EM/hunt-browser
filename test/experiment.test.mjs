@@ -5,8 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { start } from "./fixture.mjs";
+import { CI_ARGS, start } from "./fixture.mjs";
 const HOME = (process.env.HUNT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hb-exp-")));
+process.env.HUNT_BRAVE_ARGS = JSON.stringify(CI_ARGS);
 const S = await import("../lib/store.mjs"),
   B = await import("../lib/brave.mjs"),
   R = await import("../lib/request.mjs"),
