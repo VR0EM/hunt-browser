@@ -127,6 +127,12 @@ Add `auth: true` to the experiment to send the login headers the app itself uses
 
 Try it on the built-in demo app, which has a real bug: `npm run demo`, then `hb experiment examples/access-removed.mjs`.
 
+## Your own scripts
+
+Put `scripts/<name>.mjs` next to `sweep.mjs` with
+`export default async ({ program, accounts, flags, send, compare, Watcher, connect, print, redact }) => {}` and run it with
+`hb run <program> <name> a b`.
+
 ## Proxy
 
 `hb proxy 127.0.0.1:8080` sends all in-scope domains through Burp or Caido (import their certificate, or give `--pin`). Everything else
