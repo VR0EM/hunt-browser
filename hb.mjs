@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import * as B from "./lib/brave.mjs";
 import * as S from "./lib/store.mjs";
 import { sleep } from "./lib/cdp.mjs";
 import { ask, endpoint } from "./lib/client.mjs";
@@ -98,6 +99,10 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
 
   --auth adds the login headers the app itself uses; it needs an open tab of the app. Requests outside the scope are refused.`;
 
+/** Only say that Brave is closed when it is. */
+const closed = (text) =>
+  B.pid() ? "A hunt-browser window is open that hb cannot control. Quit it yourself, then open it again with: hb ui" : text;
+
 const commands = {
   help: () => print(HELP),
   version: () => print(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "package.json"), "utf8")).version),
@@ -110,7 +115,7 @@ const commands = {
       live = new Map((st?.programs || []).flatMap((p) => p.accounts).map((a) => [a.ref, a]));
     print(
       !st?.running
-        ? "Brave is closed. Open it with: hb ui"
+        ? closed("Brave is closed. Open it with: hb ui")
         : st.login
           ? `A human is logging in to ${st.login}; the agent is paused`
           : st.paused
@@ -203,7 +208,7 @@ const commands = {
   async stop() {
     const st = await ask("state", {}, { start: false });
     if (st) await ask("quit");
-    print(st?.running ? "Brave is closed; logins are kept" : "Brave was already closed");
+    print(st?.running ? "Brave is closed; logins are kept" : closed("Brave was already closed"));
   },
   async cdp({ pos: [ref] }) {
     print(await endpoint(S.account(ref).ref));

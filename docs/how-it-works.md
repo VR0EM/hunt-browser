@@ -8,6 +8,10 @@ agent ── hb ─────┘        └── gate: one account per connec
 
 A small service starts with Brave and stops with it. It holds the only connection to the browser. Everything else goes through it.
 
+Losing that connection does not mean Brave was closed: Chromium drops every connection when a Mac or Windows computer goes to sleep. The
+service then connects again. If the service itself is gone, the next `hb` command starts a new one that takes over the open window, on
+the same port and with the same key, so the sidebar keeps working. A paused window stays paused.
+
 ## Knowing which account a tab belongs to
 
 Brave does not tell tools which container a tab is in, and silently opens a tab outside every container when a name is unknown. That
