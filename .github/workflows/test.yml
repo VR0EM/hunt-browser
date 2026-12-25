@@ -18,7 +18,8 @@ jobs:
           node-version: 22
       - name: Install Brave (macOS)
         if: runner.os == 'macOS'
-        run: brew install --cask brave-browser
+        # Nobody is there to answer "are you sure you want to open it?" on this throwaway machine.
+        run: brew install --cask brave-browser && xattr -dr com.apple.quarantine "/Applications/Brave Browser.app"
       - name: Install Brave (Linux)
         if: runner.os == 'Linux'
         run: |

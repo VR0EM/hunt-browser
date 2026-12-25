@@ -35,7 +35,11 @@ npm ci --ignore-scripts
 npm link        # gives you the command hb
 ```
 
-Built and used on macOS. Linux and Windows support is new and still being tested.
+Just installed Brave? Open it once yourself first, so that macOS can ask whether you trust it.
+
+Works on macOS, Linux and Windows. Every change is tested with a real Brave on all three; daily use so far is on macOS. On Linux you
+need Brave's own package (deb or rpm): the Snap and Flatpak versions cannot reach the profile folder. Is Brave somewhere else? Set
+`HUNT_BRAVE` to its program file.
 
 ## Start
 
