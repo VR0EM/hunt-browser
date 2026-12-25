@@ -1,0 +1,38 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Brave (macOS)
+        if: runner.os == 'macOS'
+        run: brew install --cask brave-browser
+      - name: Install Brave (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main" | sudo tee /etc/apt/sources.list.d/brave-browser-release.list
+          sudo apt-get update && sudo apt-get install -y brave-browser xvfb
+      - name: Install Brave (Windows)
+        if: runner.os == 'Windows'
+        run: choco install brave -y --no-progress
+      - run: npm ci --ignore-scripts
+      - name: Unit tests
+        run: node --test test/unit.test.mjs test/platform.test.mjs
+      - name: Browser tests (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node --test --test-concurrency=1 test/brave.test.mjs test/experiment.test.mjs
+      - name: Browser tests
+        if: runner.os != 'Linux'
+        run: node --test --test-concurrency=1 test/brave.test.mjs test/experiment.test.mjs

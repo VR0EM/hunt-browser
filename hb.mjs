@@ -124,6 +124,7 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb front acme/a   hb close acme/a   bring to front, close tabs (login stays)
   hb rm acme/a --yes                  remove an account and its login for good
   hb proxy 127.0.0.1:8080 | off       proxy for all in-scope domains (Burp, Caido; --pin for their certificate)
+  hb debloat on | off                 hide Brave's AI, Rewards, Wallet, VPN, News and ads in this profile only
   hb pause   hb restart               pause the agent; restart Brave with the same tabs and logins
 
   hb pw acme/a snapshot               any Playwright CLI command in that account (click, fill, screenshot, ...)
@@ -225,6 +226,13 @@ const commands = {
     const st = await ask("state", {}, { start: false });
     if (st?.stale) await ask("restart");
     print(address === "off" ? "Proxy off" : `All in-scope domains go through ${address}`);
+  },
+  async debloat({ pos: [want] }) {
+    if (!["on", "off"].includes(want)) S.fail("Write: hb debloat on, or hb debloat off");
+    S.setSetting("debloat", want === "on");
+    const st = await ask("state", {}, { start: false });
+    if (st?.running) await ask("restart");
+    print(want === "on" ? "Brave's extras are hidden in this profile" : "Brave's own defaults are back in this profile");
   },
   async restart() {
     await ask("restart");

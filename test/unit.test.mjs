@@ -158,3 +158,16 @@ test("experiments: a session check that answers the same without a login does no
   assert.equal(loggedIn(r(401, "{}"), r(401, "{}")), false);
   assert.equal(loggedIn(r(200, "{}"), r(401, "{}")), true);
 });
+
+test("debloat: sets our values, and off only takes back what is still ours", async () => {
+  const { debloatProfile } = await import("../lib/debloat.mjs");
+  const mine = { brave: { containers: { list: [1] }, today: { opted_in: true } } };
+  const on = debloatProfile(structuredClone(mine), true);
+  assert.equal(on.brave.ai_chat.show_toolbar_button, false);
+  assert.deepEqual(on.brave.containers, { list: [1] });
+  on.brave.playlist.enabled = true; // changed by hand afterwards
+  const off = debloatProfile(on, false);
+  assert.equal(off.brave.ai_chat.show_toolbar_button, undefined);
+  assert.equal(off.brave.playlist.enabled, true);
+  assert.deepEqual(debloatProfile({}, false), {});
+});
