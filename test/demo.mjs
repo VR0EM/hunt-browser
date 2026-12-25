@@ -1,5 +1,5 @@
 // npm run demo: a fake app with a real bug, to try hunt-browser without touching anyone's server.
-import { ask } from "../lib/service.mjs";
+import { ask } from "../lib/client.mjs";
 import * as S from "../lib/store.mjs";
 import { start } from "./fixture.mjs";
 

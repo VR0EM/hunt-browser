@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // hunt-browser: one Brave window with all your test accounts. See: hb help, or README.md
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as S from "./lib/store.mjs";
-import { sleep } from "./lib/brave.mjs";
-import { ask, endpoint } from "./lib/service.mjs";
+import { sleep } from "./lib/cdp.mjs";
+import { ask, endpoint } from "./lib/client.mjs";
 
-const [cmd = "status", ...raw] = process.argv.slice(2);
+const [first = "status", ...raw] = process.argv.slice(2);
+const cmd = { "-h": "help", "--help": "help", "-v": "version", "--version": "version" }[first] || first;
 const tty = process.stdout.isTTY;
 const paint = (hex, s) => {
   if (!tty) return s;
@@ -51,74 +51,6 @@ const each = async (refs, f) => {
   await Promise.all(accts.map(f));
 };
 
-// Resolves @playwright/cli's JS entry from its package.json so we run it with node on every platform (avoiding .cmd on Windows).
-function playwrightCli() {
-  const dir = path.join(import.meta.dirname, "node_modules", "@playwright", "cli");
-  try {
-    const { bin } = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-    const rel = typeof bin === "string" ? bin : bin?.["playwright-cli"];
-    const entry = rel && path.resolve(dir, rel);
-    return entry && fs.existsSync(entry) ? entry : null;
-  } catch {
-    return null;
-  }
-}
-
-// These commands print cookies, tokens or login headers. Those do not belong in a chat or log.
-const LEAKY = /^(cookie-(list|get)|(local|session)storage-(list|get)|state-save|request|request-headers|response-headers)$/;
-async function pw(acct, args) {
-  if (LEAKY.test(args.find((x) => !x.startsWith("-")) || "") && process.env.HUNT_SHOW_SECRETS !== "1")
-    S.fail(`That command prints cookies or tokens of ${acct.ref}. Use hb net or hb as. Really needed? Set HUNT_SHOW_SECRETS=1.`);
-  const url = await endpoint(acct.ref);
-  const st = await ask("state"),
-    it = st.programs.flatMap((p) => p.accounts).find((a) => a.ref === acct.ref);
-  if (!it.tabs) await ask("open", { ref: acct.ref });
-  const cwd = path.join(S.HOME, "work"),
-    cli = playwrightCli(),
-    name = acct.ref.replace("/", "-");
-  if (!cli) S.fail(`The Playwright CLI is missing. Run: npm --prefix "${import.meta.dirname}" ci --ignore-scripts`);
-  fs.mkdirSync(path.join(cwd, ".playwright"), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(
-    path.join(cwd, ".playwright", "cli.config.json"),
-    JSON.stringify({
-      filePaths: "absolute",
-      codegen: "none",
-      redactUrlParams: ["access_token", "id_token", "refresh_token", "token", "code", "state"],
-    }),
-  );
-  const run = (a, stdio) =>
-    spawnSync(process.execPath, [cli, `-s=${name}`, ...a], {
-      cwd,
-      stdio,
-      encoding: "utf8",
-      timeout: 90000,
-      windowsHide: stdio !== "inherit",
-    });
-  // After a pause or restart the old link is dead; then we attach again.
-  const now = `${new URL(url).port}:${st.epoch}`,
-    mark = path.join(cwd, `${name}.attached`),
-    known = (() => {
-      try {
-        return fs.readFileSync(mark, "utf8");
-      } catch {
-        return "";
-      }
-    })();
-  if (known !== now) {
-    run(["detach"], "ignore");
-    const r = run(["attach", `--cdp=${url}`], "pipe");
-    if (r.error || r.status)
-      S.fail(
-        `Playwright could not attach: ${(r.error?.message || (r.stdout || "") + (r.stderr || "")).replaceAll(url, "[address]").slice(0, 400)}`,
-      );
-    fs.writeFileSync(mark, now, { mode: 0o600 });
-  }
-  const r = run(args, "inherit");
-  if (r.error || r.status) {
-    fs.rmSync(mark, { force: true });
-    process.exitCode = r.status || 1;
-  }
-}
 function show(r, full) {
   if (r.error) return print(`  ${r.error}`);
   print(dim(`  ${r.method} ${S.redact(r.asked)}`));
@@ -161,6 +93,7 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
 
 const commands = {
   help: () => print(HELP),
+  version: () => print(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "package.json"), "utf8")).version),
   async status() {
     const reg = S.load(),
       names = S.programNames(reg);
@@ -214,7 +147,7 @@ const commands = {
     const { sidebar } = await ask("start");
     print(
       sidebar && sidebar !== "open"
-        ? "Brave is open. Click the Hunt icon to show the sidebar."
+        ? "Brave is open. Click the hunt-browser icon to show the sidebar."
         : "Brave is open with the sidebar",
     );
   },
@@ -269,7 +202,7 @@ const commands = {
     print(await endpoint(S.account(ref).ref));
   },
   async net({ pos: [ref, sec = "10"], flags }) {
-    const { Watcher } = await import("./lib/request.mjs");
+    const { Watcher } = await import("./lib/index.mjs");
     const w = await Watcher.start(S.account(ref));
     try {
       if (flags.reload) await w.reload();
@@ -319,21 +252,22 @@ const commands = {
       .map((x) => x.slice(0, -4));
     if (!have.includes(script)) S.fail(`Pick a script: ${have.join(", ")}`);
     const m = await import(pathToFileURL(path.join(dir, `${script}.mjs`)).href);
-    const R = await import("./lib/request.mjs");
+    const api = await import("./lib/index.mjs");
     await m.default({
       program: S.program(name),
       accounts: labels.map((l) => S.account(`${name}/${l}`)),
       flags,
-      ...R,
+      ...api,
       redact: S.redact,
       print,
     });
   },
 };
 try {
-  if (cmd === "pw")
-    await pw(S.account(raw[0]), raw.slice(1)); // everything after the account goes to Playwright unchanged
-  else {
+  if (cmd === "pw") {
+    const { playwright } = await import("./lib/playwright.mjs");
+    await playwright(S.account(raw[0]), raw.slice(1)); // everything after the account goes to Playwright unchanged
+  } else {
     const f = Object.hasOwn(commands, cmd) ? commands[cmd] : S.fail(`Unknown command "${cmd}". See: hb help`);
     await f(parse(raw));
   }
@@ -341,5 +275,5 @@ try {
   console.error(e instanceof S.HbError || !process.env.HUNT_DEBUG ? e.message : e);
   process.exitCode = 1;
 }
-if (["as", "diff", "run", "experiment"].includes(cmd)) await (await import("./lib/request.mjs")).done();
+if (["as", "diff", "run", "experiment"].includes(cmd)) await (await import("./lib/index.mjs")).done();
 process.exit();

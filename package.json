@@ -1,20 +1,39 @@
 {
   "name": "hunt-browser",
-  "type": "module",
-  "description": "One Brave window with all your bug bounty test accounts, for you and your AI agent",
-  "bin": {
-    "hb": "./hb.mjs"
-  },
-  "scripts": {
-    "test": "node --test \"test/*.test.mjs\"",
-    "demo": "node test/demo.mjs"
-  },
-  "dependencies": {
-    "@playwright/cli": "0.1.27",
-    "ws": "^8.23.4"
-  },
   "version": "0.1.0",
+  "description": "One Brave window with all your bug bounty test accounts, for you and your AI agent",
+  "keywords": [
+    "bug-bounty",
+    "security-testing",
+    "access-control",
+    "idor",
+    "brave",
+    "containers",
+    "multi-account",
+    "ai-agents",
+    "playwright",
+    "cdp"
+  ],
+  "homepage": "https://github.com/VR0EM/hunt-browser#readme",
+  "bugs": "https://github.com/VR0EM/hunt-browser/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VR0EM/hunt-browser.git"
+  },
   "license": "MIT",
+  "author": "VR0EM",
+  "type": "module",
+  "exports": "./lib/index.mjs",
+  "bin": {
+    "hb": "hb.mjs"
+  },
+  "files": [
+    "hb.mjs",
+    "lib",
+    "ext",
+    "scripts",
+    "examples"
+  ],
   "os": [
     "darwin",
     "linux",
@@ -23,8 +42,24 @@
   "engines": {
     "node": ">=22"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/VR0EM/hunt-browser.git"
+  "scripts": {
+    "demo": "node test/demo.mjs",
+    "format": "prettier --write .",
+    "lint": "eslint . && prettier --check .",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:unit": "node --test test/unit.test.mjs test/platform.test.mjs"
+  },
+  "dependencies": {
+    "@playwright/cli": "0.1.27",
+    "ws": "^8.23.4"
+  },
+  "prettier": {
+    "printWidth": 130
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3"
   }
 }

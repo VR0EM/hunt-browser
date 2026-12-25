@@ -12,9 +12,10 @@ const HOME = (process.env.HUNT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hb-
 process.env.HUNT_BRAVE_ARGS = JSON.stringify(["--host-resolver-rules=MAP fake.test 127.0.0.1", ...CI_ARGS]);
 const S = await import("../lib/store.mjs"),
   B = await import("../lib/brave.mjs"),
-  R = await import("../lib/request.mjs"),
+  R = await import("../lib/index.mjs"),
+  { Cdp, sleep } = await import("../lib/cdp.mjs"),
   { findBraveProcess } = await import("../lib/platform.mjs"),
-  { ask, info, endpoint } = await import("../lib/service.mjs");
+  { ask, info, endpoint } = await import("../lib/client.mjs");
 const app = await start(),
   port = new URL(app.url).port,
   url = `http://fake.test:${port}`;
@@ -39,15 +40,21 @@ async function evalIn(l, expression) {
 }
 const raw = async () => {
   const p = /--remote-debugging-port=(\d+)/.exec(findBraveProcess(B.PROFILE)?.command || "")[1];
-  return B.Cdp.connect((await (await fetch(`http://127.0.0.1:${p}/json/version`)).json()).webSocketDebuggerUrl);
+  return Cdp.connect((await (await fetch(`http://127.0.0.1:${p}/json/version`)).json()).webSocketDebuggerUrl);
 };
+/** What the button in the sidebar does. */
+const clickDone = () =>
+  fetch(`http://127.0.0.1:${info().port}/api/resume`, {
+    method: "POST",
+    headers: { "x-hb-key": info().key, origin: `chrome-extension://${B.EXT_ID}` },
+  });
 const state = () => ask("state"),
   H1 = "document.querySelector('h1').textContent";
 test.after(async () => {
   await R.done();
   await hb("stop");
   app.stop();
-  for (let i = 0; i < 50 && B.pid(); i++) await B.sleep(100);
+  for (let i = 0; i < 50 && B.pid(); i++) await sleep(100);
   fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5 });
   setTimeout(() => process.exit(), 500).unref();
 });
@@ -60,7 +67,7 @@ test("open: every account its own login, in one window, with a sidebar", async (
     ["b", "bob"],
   ])
     await ask("open", { ref: `fake/${l}`, url: `${url}/login?user=${u}` });
-  await B.sleep(500);
+  await sleep(500);
   assert.equal(await evalIn("a", H1), "Hello alice");
   assert.equal(await evalIn("b", H1), "Hello bob");
   assert.notEqual(await evalIn("a", "navigator.webdriver"), true);
@@ -79,7 +86,7 @@ test("a second tab stays in the same account", async () => {
   const s = await state();
   assert.equal(s.programs[0].accounts[0].tabs, 2);
   assert.equal(s.programs[0].accounts[1].tabs, 1);
-  await B.sleep(300);
+  await sleep(300);
   assert.equal(await evalIn("a", H1), "Hello alice");
 });
 test("gate: a tool only sees its own account", async () => {
@@ -112,7 +119,7 @@ test("gate: a tool only sees its own account", async () => {
     });
     await c.send("Target.setDiscoverTargets", { discover: true });
     await c.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
-    await B.sleep(700);
+    await sleep(700);
     assert.ok(seen.length >= 2);
     assert.ok(
       seen.every((u) => u.includes("fake.test")),
@@ -127,7 +134,7 @@ test("a tab outside every account belongs to nobody", async () => {
   const r = await raw();
   try {
     const { targetId } = await r.send("Target.createTarget", { url });
-    await B.sleep(800);
+    await sleep(800);
     assert.equal((await state()).tabs[targetId], null);
     const c = await R.connect(acct("a"));
     try {
@@ -198,14 +205,14 @@ test("Playwright only drives the right account", async () => {
   assert.match(s.out, /Hello bob/, s.out);
   const l = await hb("pw", "fake/b", "tab-list");
   assert.ok(!/alice|extension/.test(l.out), l.out);
-  const r = await hb("pw", "fake/b", "click", "getByRole('button', { name: 'Button' })");
+  const r = await hb("pw", "fake/b", "click", "getByRole('button', { name: 'Open project' })");
   assert.equal(r.code, 0, r.out);
   assert.equal(await evalIn("b", "document.title"), "clicked");
   assert.match((await hb("pw", "fake/b", "cookie-list")).out, /prints cookies/);
 });
 test("worker tabs are not left behind", async () => {
   await R.done();
-  await B.sleep(300);
+  await sleep(300);
   const s = await state();
   assert.deepEqual(
     s.programs[0].accounts.map((a) => a.tabs),
@@ -217,7 +224,7 @@ test("login and pause: all connections close, the agent cannot continue by itsel
   let closed = false;
   c.onclose(() => (closed = true));
   await hb("login", "fake/a");
-  await B.sleep(200);
+  await sleep(200);
   assert.ok(closed);
   const s = await state();
   assert.equal(s.login, "fake/a");
@@ -235,7 +242,9 @@ test("login and pause: all connections close, the agent cannot continue by itsel
     assert.match(r.out, /paused/, a[0]);
   }
   assert.match((await hb("resume")).out, /Unknown/);
-  await ask("resume");
+  await assert.rejects(ask("resume"), /Only a human/);
+  assert.equal((await state()).paused, true);
+  await clickDone();
   const n = await state();
   assert.equal(n.paused, false);
   assert.equal(n.programs[0].accounts[0].ready, true);
@@ -289,10 +298,13 @@ test("service: strangers do not get in", async () => {
   assert.equal(await ws(good, { headers: { origin: "https://evil.test" } }), false);
   assert.equal(await ws(good.replace(/key=.*/, "key=x")), false);
   assert.equal(await ws(good.replace("fake/a", "fake/zz")), false);
+  // The address of one account opens no other account and not the service itself.
+  assert.equal(await ws(good.replace("fake/a", "fake/b")), false);
+  assert.equal(await post({ "x-hb-key": new URL(good).searchParams.get("key") }), 403);
 });
 test("restart: tabs and logins stay, session cookies too", async () => {
   assert.equal((await hb("restart")).code, 0);
-  await B.sleep(1200);
+  await sleep(1200);
   assert.equal(await evalIn("a", H1), "Hello alice");
   assert.equal(await evalIn("b", H1), "Hello bob");
   assert.equal(fs.existsSync(path.join(HOME, "sessions.json")), false);
@@ -301,21 +313,21 @@ test("restart: tabs and logins stay, session cookies too", async () => {
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(HOME, "sessions.json")).mode & 0o777, 0o600);
   const u = await hb("ui");
   assert.equal(u.code, 0, u.out);
-  await B.sleep(1000);
+  await sleep(1000);
   assert.equal((await R.send(acct("b"), "/api/notes/2")).status, 200);
   await R.done();
 });
 test("starting right after stopping: Brave stays under control", async () => {
   await ask("quit");
   await ask("start");
-  await B.sleep(900);
+  await sleep(900);
   assert.equal((await ask("state", {}, { start: false }))?.running, true);
   assert.ok(B.pid());
   assert.equal(await evalIn("b", H1), "Hello bob");
   await ask("quit");
   const r = await hb("ui");
   assert.equal(r.code, 0, r.out);
-  await B.sleep(900);
+  await sleep(900);
   assert.equal((await R.send(acct("b"), "/api/notes/2")).status, 200);
   await R.done();
 });
@@ -337,7 +349,7 @@ test("proxy: scope only, with a restart, and closed when it goes away", async ()
   await new Promise((r) => px.listen(0, "127.0.0.1", r));
   const r = await hb("proxy", `127.0.0.1:${px.address().port}`);
   assert.equal(r.code, 0, r.out);
-  await B.sleep(600);
+  await sleep(600);
   const n = via.length;
   assert.equal((await R.send(acct("a"), "/api/notes/1")).status, 200);
   assert.ok(via.length > n);
@@ -362,7 +374,7 @@ test("remove: gone from Brave, and a new account with the same name starts empty
   assert.throws(() => acct("a"), /does not exist/);
   await ask("create", { program: "fake" });
   await ask("open", { ref: "fake/a" });
-  await B.sleep(500);
+  await sleep(500);
   assert.equal(await evalIn("a", H1), "Hello nobody");
   assert.equal(await evalIn("b", H1), "Hello bob");
 });

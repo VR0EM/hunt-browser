@@ -8,6 +8,10 @@ import { WebSocketServer } from "ws";
 
 // Nobody is there to click the macOS keychain question on a build server.
 export const CI_ARGS = process.env.CI && process.platform === "darwin" ? ["--use-mock-keychain"] : [];
+const STYLE = `<style>:root{color-scheme:light dark}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:light-dark(#f6f7f9,#191b1f);color:light-dark(#1b1f27,#e9ebef)}
+header{padding:16px 32px;font-weight:600;background:light-dark(#fff,#22252b);border-bottom:1px solid light-dark(#e2e5ea,#33373f)}main{max-width:640px;padding:40px 32px}
+h1{margin:0;font-size:28px}p{margin:8px 0 24px;color:light-dark(#5a6270,#a5acb8)}button{padding:9px 16px;border:0;border-radius:6px;font:inherit;background:light-dark(#23314f,#dfe6f5);color:light-dark(#fff,#1a2540)}</style>`;
+
 export async function start({ port = 0, leaky = true } = {}) {
   const users = { alice: 1, bob: 2, carol: 3 },
     byLetter = { a: "alice", b: "bob", c: "carol" };
@@ -118,7 +122,7 @@ export async function start({ port = 0, leaky = true } = {}) {
         ws: `new WebSocket(location.origin.replace("http","ws")+"/socket").onmessage=()=>{}`,
       }[via];
     r.end(
-      `<!doctype html><title>fake ${me || "out"}</title><h1>Hello ${me || "nobody"}</h1><button onclick="document.title='clicked'">Button</button><script>${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}")`}</script>`,
+      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked'">${me ? "Open project" : "Log in"}</button></main><script>${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}")`}</script>`,
     );
   });
   const wss = new WebSocketServer({ noServer: true });

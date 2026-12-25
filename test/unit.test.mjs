@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 process.env.HUNT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hb-unit-"));
 const S = await import("../lib/store.mjs");
-const { judge } = await import("../lib/request.mjs");
+const { judge } = await import("../lib/verdict.mjs");
 test.after(() => fs.rmSync(process.env.HUNT_HOME, { recursive: true, force: true }));
 
 test("scope: only the program's domains, exclusions win", () => {

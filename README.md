@@ -1,4 +1,8 @@
+<img src="ext/icon.svg" width="64" height="64" alt="">
+
 # hunt-browser
+
+[![test](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml/badge.svg)](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml)
 
 One Brave window with all your bug bounty test accounts. You log in, your AI agent (or your own scripts) drives each account
 separately.
@@ -20,8 +24,7 @@ manager, work in all of them.
 - **Each tool sees one account.** Playwright, your scripts or an agent get a filtered connection to that account's tabs. Other
   accounts, extensions and settings do not exist for them.
 - **Compare accounts.** Send one request as A, as B and without a login, and see who gets what.
-- **Experiments.** Run steps in a fixed order across accounts while listening to live streams, with controls that stop you from
-  fooling yourself.
+- **Experiments.** Run steps in a fixed order across accounts while listening to live streams, with controls against false results.
 - **Scope is enforced** for every request the tool sends itself.
 
 ## Install
@@ -64,30 +67,8 @@ route that should be closed really refuses B.
 
 ## Experiments
 
-Some bugs only show up in the right order: C opens a live stream, A removes C, A changes something. Does C still get it?
-
-```js
-export default {
-  title: "Does C still receive updates after A removes C from the project?",
-  program: "acme",
-  session: "GET /api/me",
-  steps: [
-    { as: "a", request: "GET /api/projects/1" },
-    { as: "a", stream: "/api/projects/1/events" },
-    { as: "c", stream: "/api/projects/1/events" },
-    { as: "a", request: "PUT /api/projects/1", json: { text: "{mark1}" } },
-    { as: "c", receives: "{mark1}" },
-    { as: "a", request: "DELETE /api/projects/1/members/c" },
-    { as: "c", request: "GET /api/projects/1", expect: "denied", within: 10 },
-    { as: "a", request: "PUT /api/projects/1", json: { text: "{mark2}" } },
-    { as: "a", receives: "{mark2}" },
-    { as: "c", mustNotReceive: "{mark2}", within: 60 },
-  ],
-  cleanup: [{ as: "a", request: "PUT /api/projects/1/members/c" }],
-};
-```
-
-`hb experiment file.mjs` shows the plan and sends nothing. `hb experiment file.mjs --go` runs it:
+Some bugs only show up in the right order: C opens a live stream, A removes C, A changes something. Does C still get it? Describe the
+steps in a small file, look at the plan with `hb experiment file.mjs`, and run it with `--go`:
 
 ```text
 15:27:02.831   a  DELETE /api/projects/1/members/c               200
@@ -99,33 +80,11 @@ export default {
 Lead: Step 11: C still received new data, 0.3 s after a normal request was denied.
 ```
 
-You also get `report.md` with a timeline, the controls and the steps to reproduce, with tokens and email addresses removed.
+You also get a report with a timeline, the controls and the steps to reproduce. A run whose controls fail is called invalid instead of
+safe. See [docs/experiments.md](docs/experiments.md).
 
-There are three outcomes:
-
-| Outcome | Meaning |
-|---|---|
-| **Lead** | Something arrived that should not have. Repeat it before you report it. |
-| **Closed** | Everything went as it should. |
-| **Invalid** | A control failed, so the run proves nothing. |
-
-The tool insists on controls. It refuses a plan where nobody showed that a request or stream works in the first place. It checks that
-everyone is logged in before and after, and that the check itself can tell a login from no login. Every `{mark}` gets a new unique
-value per run, so old data cannot look like a hit. Cleanup runs even when a step fails.
-
-| Step | What it does |
-|---|---|
-| `request` | Sends a request. `expect`: `"ok"` (default), `"denied"` (401, 403, 404) or a status. Also `contains`, `lacks`, `within`, `json`, `body`, `headers` |
-| `stream` | Opens a streaming response (server-sent events or any other streaming fetch) and keeps reading |
-| `socket` | Opens a WebSocket; `say` is a list of messages to send first |
-| `visit` + `watch` | Opens a page and listens to the streams the app itself opens, by a part of their address |
-| `receives` / `mustNotReceive` | Waits for a text on that account's streams, at most `within` seconds |
-| `wait` | Waits a number of seconds |
-
-Add `auth: true` to the experiment to send the login headers the app itself uses. A POST that only reads (GraphQL queries) needs
-`readOnly: true`. That is your promise; the tool cannot check it.
-
-Try it on the built-in demo app, which has a real bug: `npm run demo`, then `hb experiment examples/access-removed.mjs`.
+Try it without touching anyone's server: `npm run demo` starts a fake app with a real bug, then run
+`hb experiment examples/access-removed.mjs --go`.
 
 ## Your own scripts
 
@@ -153,41 +112,21 @@ use `hb login`. Show me the plan before you use `--go` or `--write`."
 For other tools, `hb cdp acme/a` prints a CDP address that only shows that account. It contains a key, so keep it out of chats and
 reports.
 
-## Limits, and what to know about security
+## Before you use it
 
-- **Browsing is not limited to the scope.** Only requests the tool sends itself are: `open`, `as`, `diff`, `run` and `experiment`.
-- **The debugging port.** While Brave is open it listens on a random port on 127.0.0.1. hunt-browser filters its own connections, but
-  another program on your computer that finds that port can control the whole browser, even while the agent is paused. Lock your
-  password manager after logging in, and close with `hb stop`.
-- **Session cookies on disk.** Brave forgets session cookies in containers when it closes. hunt-browser keeps them in
-  `~/.hunt-browser/sessions.json` until the next start. That file is not encrypted. Use this browser for test accounts only.
-- **Redaction is a safety net,** not a guarantee. Read a report before you send it.
-- **Brave updates.** Adding a container uses the handler behind Brave's own settings page. If an update breaks that, `hb` says so and you
-  can add the container by hand in `brave://settings/braveContent`.
-- **Streams inside iframes and workers** are not seen by `visit`.
-- `hb rm` deletes a login for good.
+- **Browsing is not limited to the scope,** only the requests the tool sends itself are.
+- **Use it for test accounts only.** Session cookies are kept in an unencrypted file on your disk while Brave is closed.
+- **Lock your password manager after logging in.** Another program on your computer could find Brave's debugging port.
+- **Read every report before you send it.** Tokens and addresses are removed automatically, but that is a safety net.
 
-## How it works
+The full list is in [docs/security.md](docs/security.md).
 
-Brave does not tell tools which container a tab is in, and silently opens a tab outside every container when a name is unknown. That
-would make your own data look like a leak. So every container gets a marker cookie on a domain that cannot exist, and hunt-browser
-checks it before every action. No marker, no action.
+## Learn more
 
-| File | What it does |
-|---|---|
-| `lib/store.mjs` | programs, accounts, scope, redaction |
-| `lib/brave.mjs`, `lib/platform.mjs` | starting Brave, proxy rules, differences between systems |
-| `lib/engine.mjs` | which tab belongs to which account, pausing, sessions |
-| `lib/gate.mjs` | the filtered connection per account |
-| `lib/service.mjs` | local service with a secret key, alive while Brave is open |
-| `lib/request.mjs` | requests and streams as an account, comparing |
-| `lib/experiment.mjs`, `lib/report.mjs` | experiments and their report |
-| `lib/debloat.mjs` | hiding Brave's extras |
-| `ext/` | the sidebar |
-
-Your data lives in `~/.hunt-browser` (the browser profile with the logins, the account list and a log of requests without bodies).
-
-`npm test` opens real Brave windows with a fake app and a temporary profile. It does not touch your own data.
+- [Experiments](docs/experiments.md): every step, outcome and control
+- [Security model](docs/security.md): what protects you and what does not
+- [How it works](docs/how-it-works.md): the parts, and why this is not just an extension
+- [Contributing](CONTRIBUTING.md) and [changelog](CHANGELOG.md)
 
 ## License
 

@@ -3,6 +3,15 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
   test:
     strategy:
       fail-fast: false
@@ -31,7 +40,7 @@ jobs:
         run: choco install brave -y --no-progress
       - run: npm ci --ignore-scripts
       - name: Unit tests
-        run: node --test test/unit.test.mjs test/platform.test.mjs
+        run: npm run test:unit
       - name: Browser tests (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node --test --test-timeout=120000 --test-force-exit test/${{ matrix.suite }}.test.mjs

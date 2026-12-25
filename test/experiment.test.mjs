@@ -10,15 +10,16 @@ const HOME = (process.env.HUNT_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hb-
 process.env.HUNT_BRAVE_ARGS = JSON.stringify(CI_ARGS);
 const S = await import("../lib/store.mjs"),
   B = await import("../lib/brave.mjs"),
-  R = await import("../lib/request.mjs"),
+  R = await import("../lib/index.mjs"),
+  { sleep } = await import("../lib/cdp.mjs"),
   X = await import("../lib/experiment.mjs"),
   { report } = await import("../lib/report.mjs"),
-  { ask } = await import("../lib/service.mjs");
+  { ask } = await import("../lib/client.mjs");
 const example = (await import("../examples/access-removed.mjs")).default,
   app = await start();
 const login = async (l) => {
   await ask("open", { ref: `demo/${l}`, url: `${app.url}/login?user=${l}` });
-  await B.sleep(300);
+  await sleep(300);
 };
 /** The example with other streams and a shorter wait. */
 const plan = (stream, within = 3) => ({
@@ -47,7 +48,7 @@ test.after(async () => {
   await R.done();
   await ask("quit");
   app.stop();
-  for (let i = 0; i < 50 && B.pid(); i++) await B.sleep(100);
+  for (let i = 0; i < 50 && B.pid(); i++) await sleep(100);
   fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5 });
   setTimeout(() => process.exit(), 500).unref();
 });
@@ -167,7 +168,7 @@ test("command: the plan sends nothing, --go writes a report", async () => {
 });
 test("no tabs are left behind", async () => {
   await R.done();
-  await B.sleep(400);
+  await sleep(400);
   const s = await ask("state");
   assert.deepEqual(
     s.programs[0].accounts.map((a) => a.tabs <= 3),

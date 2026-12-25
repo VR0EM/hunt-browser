@@ -1,0 +1,16 @@
+# Contributing
+
+Issues and pull requests are welcome. For something large, open an issue first so we can agree on the approach.
+
+```sh
+npm ci --ignore-scripts
+npm run test:unit   # fast, no browser
+npm test            # opens real Brave windows with a fake app and a temporary profile
+npm run lint        # npm run format fixes the layout
+```
+
+- Tests never touch your own `~/.hunt-browser`.
+- Changes must work on macOS, Linux and Windows; GitHub Actions tests all three.
+- Changes to the account check, the pause, the scope or the gate need a test that fails without the change.
+- **Never put real targets, accounts, tokens or addresses in code, tests, issues or screenshots.** Use `example.com` and the fake app in
+  `test/fixture.mjs`.

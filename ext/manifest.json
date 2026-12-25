@@ -1,24 +1,28 @@
 {
- "manifest_version": 3,
- "name": "Hunt",
- "version": "1.0",
- "description": "Sidebar with test accounts",
- "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyVgqZ2DV34uVKuDKjC/FgV9XPtuSXPpj+IQ2WniL6ffzcnNHY72ldXSuRWIGrZWoH/GWYE802TPFCN2vhx1O+IWOKixVeNQOgb6ldIzc5X9Mu/IkKSQNwqPSyN2j+bL6mWHv5Va395TDY4hvLgParB9hRNnihBKRKoOVurYdQsNZjrnQu9cO+PCNDwpEquBOukaPcpjArLXjTVDsb2zOqf4byWz+sUyzaHn+6hs4vC0gX7upxpGNeEMmhvYNXZjEoNKVV4A/Vbang1xUzYhtnX8uGW/RBh3tqgzvBBGOPwri+aM36hRVHhZLpw+3m1rxLDsCEnLyJytlUh/YYKHmSQIDAQAB",
- "permissions": [
-  "sidePanel",
-  "tabs",
-  "debugger"
- ],
- "host_permissions": [
-  "http://127.0.0.1/*"
- ],
- "background": {
-  "service_worker": "bg.js"
- },
- "action": {
-  "default_title": "Hunt"
- },
- "side_panel": {
-  "default_path": "side.html"
- }
+  "manifest_version": 3,
+  "name": "hunt-browser",
+  "version": "0.1.0",
+  "description": "Sidebar with your test accounts. Loaded by hunt-browser itself; it does nothing on its own.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyVgqZ2DV34uVKuDKjC/FgV9XPtuSXPpj+IQ2WniL6ffzcnNHY72ldXSuRWIGrZWoH/GWYE802TPFCN2vhx1O+IWOKixVeNQOgb6ldIzc5X9Mu/IkKSQNwqPSyN2j+bL6mWHv5Va395TDY4hvLgParB9hRNnihBKRKoOVurYdQsNZjrnQu9cO+PCNDwpEquBOukaPcpjArLXjTVDsb2zOqf4byWz+sUyzaHn+6hs4vC0gX7upxpGNeEMmhvYNXZjEoNKVV4A/Vbang1xUzYhtnX8uGW/RBh3tqgzvBBGOPwri+aM36hRVHhZLpw+3m1rxLDsCEnLyJytlUh/YYKHmSQIDAQAB",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "action": {
+    "default_title": "hunt-browser",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png"
+    }
+  },
+  "permissions": ["sidePanel", "tabs", "debugger"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {
+    "service_worker": "bg.js"
+  },
+  "side_panel": {
+    "default_path": "side.html"
+  }
 }
