@@ -1,0 +1,45 @@
+name: record demo
+on:
+  workflow_dispatch:
+  push:
+    paths: ["demo/**", ".github/workflows/record.yml"]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Install Brave, a screen, a mouse and fonts
+        run: |
+          sudo curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main" | sudo tee /etc/apt/sources.list.d/brave-browser-release.list
+          sudo apt-get update
+          sudo apt-get install -y brave-browser xvfb xdotool ffmpeg imagemagick fonts-inter fonts-jetbrains-mono dmz-cursor-theme
+          mkdir -p ~/.config/fontconfig ~/.icons/default
+          cat > ~/.config/fontconfig/fonts.conf <<'X'
+          <?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>
+          <alias binding="strong"><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
+          <alias binding="strong"><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
+          <alias binding="strong"><family>sans</family><prefer><family>Inter</family></prefer></alias></fontconfig>
+          X
+          printf '[Icon Theme]\nInherits=DMZ-White\n' > ~/.icons/default/index.theme
+      - run: npm ci --ignore-scripts
+      - name: Record
+        env:
+          XCURSOR_SIZE: 36
+          XCURSOR_THEME: DMZ-White
+        run: xvfb-run -a -s "-screen 0 1920x1200x24" node demo/record.mjs recording
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: recording
+          path: recording
+          retention-days: 7

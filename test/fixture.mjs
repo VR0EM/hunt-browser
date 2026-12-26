@@ -5,6 +5,7 @@
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
+import { board, signIn } from "../demo/board.mjs";
 
 // Nobody is there to click the macOS keychain question on a build server.
 export const CI_ARGS = process.env.CI && process.platform === "darwin" ? ["--use-mock-keychain"] : [];
@@ -61,6 +62,25 @@ export async function start({ port = 0, leaky = true } = {}) {
       r.writeHead(302, { "set-cookie": `sid=${s}; HttpOnly; SameSite=Strict; Path=/`, location: "/" });
       return r.end();
     }
+    // The pages of the demo. Any password will do; you+acme-c@example.com is carol.
+    if (u.pathname === "/signin") {
+      if (q.method !== "POST") {
+        r.writeHead(200, { "content-type": "text/html" });
+        return r.end(signIn());
+      }
+      let b = "";
+      for await (const d of q) b += d;
+      const s = randomUUID();
+      sess[s] = byLetter[/([abc])@/.exec(new URLSearchParams(b).get("email"))?.[1]];
+      r.writeHead(302, { "set-cookie": `sid=${s}; HttpOnly; SameSite=Strict; Path=/`, location: "/board" });
+      return r.end();
+    }
+    if (u.pathname === "/board") {
+      r.writeHead(me ? 200 : 302, { "content-type": "text/html", ...(me ? {} : { location: "/signin" }) });
+      return r.end(me && board(me));
+    }
+    if (u.pathname === "/api/board")
+      return project.members.has(me) ? j(200, { text: project.text, members: [...project.members] }) : j(403, {});
     if (u.pathname === "/away") {
       r.writeHead(302, { location: away });
       return r.end();
