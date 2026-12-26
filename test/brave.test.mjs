@@ -395,31 +395,30 @@ test("Playwright only drives the right account", async () => {
   assert.equal(await evalIn("b", "document.title"), "clicked");
   assert.match((await hb("pw", "fake/b", "cookie-list")).out, /prints cookies/);
 });
-test("requests as two accounts at once leave the tab in front where it was", async () => {
-  const c = await raw(),
-    inFront = async () => {
-      const seen = [];
-      for (const { targetId, url } of (await c.send("Target.getTargets")).targetInfos.filter((t) =>
-        t.url.includes("fake.test"),
-      )) {
-        const { sessionId } = await c.send("Target.attachToTarget", { targetId, flatten: true }),
-          { result } = await c.send("Runtime.evaluate", { expression: "document.visibilityState" }, sessionId);
-        await c.send("Target.detachFromTarget", { sessionId });
-        if (result.value === "visible") seen.push(`${targetId} ${url}`);
-      }
-      return seen;
-    };
+test("requests never bring another tab to the front, not even for a moment", async () => {
+  const c = await raw(); // we ask the sidebar: a page that Playwright drives always calls itself visible
   try {
-    for (const l of ["a", "b", "a", "b"]) {
+    const side = (await c.send("Target.getTargets", { filter: [{ type: "tab", exclude: true }, {}] })).targetInfos.find((t) =>
+        t.url.endsWith("/side.html"),
+      ),
+      { sessionId } = await c.send("Target.attachToTarget", { targetId: side.targetId, flatten: true }),
+      ev = async (expression) =>
+        (await c.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value,
+      active = () => ev("chrome.tabs.query({active:true,currentWindow:true}).then((t)=>t[0].id)");
+    await ev("globalThis.moved=[];chrome.tabs.onActivated.addListener((x)=>moved.push(x.tabId));0");
+    const tabs = [];
+    for (const l of ["a", "b"]) {
       assert.equal((await hb("front", `fake/${l}`)).code, 0);
       await sleep(300);
-      const before = await inFront();
-      assert.equal(before.length, 1);
+      tabs.push(await active());
+      await ev("moved.length=0");
       await Promise.all(["a", "b"].map((x) => R.send(acct(x), "/api/notes/1")));
       await R.done();
       await sleep(300);
-      assert.deepEqual(await inFront(), before, `${l} was in front`);
+      assert.deepEqual(await ev("moved"), [], `${l} was in front`);
+      assert.equal(await active(), tabs.at(-1));
     }
+    assert.notEqual(tabs[0], tabs[1]); // the sidebar really follows
   } finally {
     c.close();
   }
