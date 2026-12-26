@@ -64,7 +64,9 @@ async function connect() {
 /** The middle of an element on the screen. The sidebar is at the right, a page at the left; both end at the bottom of the window. */
 async function find(where, code) {
   for (let i = 0; i < 80; i++) {
-    for (const t of (await cdp.send("Target.getTargets", { filter: [{}] })).targetInfos.filter((x) => where(x))) {
+    for (const t of (await cdp.send("Target.getTargets", { filter: [{}] })).targetInfos.filter(
+      (x) => x.type !== "tab" && where(x),
+    )) {
       const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
       const { result } = await cdp.send(
         "Runtime.evaluate",
@@ -227,7 +229,9 @@ try {
   // A sharp picture of the sidebar during a login.
   await shell(["login", "acme/c"]);
   await inSidebar("document.querySelector('#control.main')");
-  const panel = (await cdp.send("Target.getTargets", { filter: [{}] })).targetInfos.find((t) => t.url.endsWith("/side.html")),
+  const panel = (await cdp.send("Target.getTargets", { filter: [{}] })).targetInfos.find(
+      (t) => t.type !== "tab" && t.url.endsWith("/side.html"),
+    ),
     { sessionId } = await cdp.send("Target.attachToTarget", { targetId: panel.targetId, flatten: true });
   await cdp.send(
     "Emulation.setDeviceMetricsOverride",
