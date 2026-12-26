@@ -93,9 +93,11 @@ const go = async (spot) => {
 };
 
 // ---- the agent: hb commands, exactly as shown ----
-let cues, t0;
+let cues, fronts, t0;
 const now = () => (Date.now() - t0) / 1000;
 const cue = (who, text) => cues.push({ at: +now().toFixed(2), who, text });
+/** The website lights up in the color of the account whose tab is in front. */
+const front = (l) => fronts.push({ at: +now().toFixed(2), account: l });
 const shell = (args) =>
   new Promise((done) => {
     const p = spawn(process.execPath, [path.join(ROOT, "hb.mjs"), ...args], { cwd: ROOT, env: process.env });
@@ -108,10 +110,12 @@ const hb = async (...args) => {
   cue("agent", `hb ${args.map((a) => (/^[\w./:-]+$/.test(a) ? a : `"${a}"`)).join(" ")}`);
   const r = await shell(args);
   if (r.code) throw new Error(`hb ${args.join(" ")}: ${r.out}`);
+  if (args[0] === "front") front(args[1].at(-1));
   return r.out;
 };
 async function scene(name, play) {
   cues = [];
+  fronts = [{ at: 0, account: "a" }];
   const rec = spawn(
     "ffmpeg",
     ["-y", "-loglevel", "error", "-f", "x11grab", "-framerate", 30, "-video_size", `${W * SCALE}x${H * SCALE}`, "-draw_mouse", 1]
@@ -142,7 +146,7 @@ async function scene(name, play) {
       skip = Math.max(0, Number(length) - seconds);
     fs.writeFileSync(
       path.join(OUT, `${name}.json`),
-      JSON.stringify({ skip: +skip.toFixed(2), seconds: +seconds.toFixed(2), cues }),
+      JSON.stringify({ skip: +skip.toFixed(2), seconds: +seconds.toFixed(2), cues, fronts }),
     );
   }
 }
@@ -165,6 +169,7 @@ try {
     await sleep(900);
     await go(inSidebar("document.querySelectorAll('#accounts .row')[2]"));
     const email = await inPage("document.querySelector('#email')");
+    front("c");
     await sleep(900);
     cue("you", "Log in yourself. The agent cannot see or do anything now.");
     await moveTo(...email);
@@ -188,7 +193,9 @@ try {
 
   await scene("agent", async () => {
     await sleep(500);
-    const verdict = /! (.+)/.exec(await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1"))[1].trim();
+    const diff = await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1"),
+      verdict = /! (.+)/.exec(diff)[1].trim();
+    fs.writeFileSync(path.join(OUT, "diff.txt"), diff);
     cue("result", `Invoice 1 belongs to A. B ${verdict.replace(/ a$/, " A")}.`);
     await sleep(3000);
     await hb("pw", "acme/a", "fill", "getByLabel('Note')", "Homepage copy is approved.");
@@ -216,6 +223,24 @@ try {
     cue("result", "Carol was removed, but her open tab still shows the new note.");
     await sleep(3200);
   });
+
+  // A sharp picture of the sidebar during a login.
+  await shell(["login", "acme/c"]);
+  await inSidebar("document.querySelector('#control.main')");
+  const panel = (await cdp.send("Target.getTargets", { filter: [{}] })).targetInfos.find((t) => t.url.endsWith("/side.html")),
+    { sessionId } = await cdp.send("Target.attachToTarget", { targetId: panel.targetId, flatten: true });
+  await cdp.send(
+    "Emulation.setDeviceMetricsOverride",
+    { width: 380, height: 300, deviceScaleFactor: 3, mobile: false },
+    sessionId,
+  );
+  await sleep(800);
+  const shot = await cdp.send("Page.captureScreenshot", { format: "png" }, sessionId);
+  fs.writeFileSync(path.join(OUT, "sidebar.png"), Buffer.from(shot.data, "base64"));
+  await cdp.send("Emulation.clearDeviceMetricsOverride", {}, sessionId);
+  await sleep(500);
+  await go(inSidebar("document.querySelector('#control.main')"));
+  await sleep(1500);
 
   // The same bug as an experiment, and once more with the bug fixed.
   S.create("demo", ["a", "c"], { url: app.url, domains: ["127.0.0.1"] });
@@ -253,6 +278,7 @@ fs.writeFileSync(
   path.join(OUT, "demo.json"),
   JSON.stringify({
     clips: Object.fromEntries(["login", "agent", "bug"].map((n) => [n, read(`${n}.json`)])),
+    diff: fs.readFileSync(path.join(OUT, "diff.txt"), "utf8"),
     runs: { found: events("found"), fixed: events("fixed") },
   }),
 );

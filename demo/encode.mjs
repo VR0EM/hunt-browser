@@ -19,6 +19,8 @@ for (const n of names) {
   ffmpeg(...from, "-vf", "fps=1/1.5,scale=800:-1,tile=3x4", "-frames:v", 1, path.join(IN, `${n}-sheet.png`)); // to check by eye
 }
 
+ffmpeg("-i", path.join(IN, "sidebar.png"), "-quality", 90, path.join(OUT, "sidebar.webp"));
+
 // The GIF: all clips after each other, a bar below with what is happening.
 const BAR = 64,
   FONT = "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
