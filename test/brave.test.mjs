@@ -396,6 +396,7 @@ test("Playwright only drives the right account", async () => {
   assert.match((await hb("pw", "fake/b", "cookie-list")).out, /prints cookies/);
 });
 test("requests never bring another tab to the front, not even for a moment", async () => {
+  await R.done(); // worker tabs of the tests before this one
   const c = await raw(); // we ask the sidebar: a page that Playwright drives always calls itself visible
   try {
     const side = (await c.send("Target.getTargets", { filter: [{ type: "tab", exclude: true }, {}] })).targetInfos.find((t) =>
