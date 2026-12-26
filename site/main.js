@@ -144,7 +144,7 @@ if (!calm.matches) {
     ([e]) => {
       if (!e.isIntersecting) return;
       seen.disconnect();
-      draw("found", true);
+      draw($("[data-run][aria-pressed=true]").dataset.run, true);
     },
     { threshold: 0.25 },
   );
