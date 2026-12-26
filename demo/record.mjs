@@ -198,6 +198,7 @@ try {
     const diff = await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1"),
       verdict = /! (.+)/.exec(diff)[1].trim();
     fs.writeFileSync(path.join(OUT, "diff.txt"), diff);
+    await inPage("document.title==='Acme (Alice)'&&document.body"); // the comparison left this tab in front
     cue("result", `Invoice 1 belongs to A. B ${verdict.replace(/ a$/, " A")}.`);
     await sleep(3000);
     await hb("pw", "acme/a", "fill", "getByLabel('Note')", "Homepage copy is approved.");

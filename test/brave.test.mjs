@@ -395,6 +395,15 @@ test("Playwright only drives the right account", async () => {
   assert.equal(await evalIn("b", "document.title"), "clicked");
   assert.match((await hb("pw", "fake/b", "cookie-list")).out, /prints cookies/);
 });
+test("requests as two accounts at once leave the tab in front where it was", async () => {
+  assert.equal((await hb("front", "fake/b")).code, 0);
+  for (let i = 0; i < 3; i++) {
+    await Promise.all(["a", "b"].map((l) => R.send(acct(l), "/api/notes/1")));
+    await R.done();
+    await sleep(300);
+    assert.equal(await evalIn("b", "document.visibilityState"), "visible", `round ${i + 1}`);
+  }
+});
 test("worker tabs are not left behind", async () => {
   await R.done();
   await sleep(300);
