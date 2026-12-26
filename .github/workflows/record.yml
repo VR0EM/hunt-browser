@@ -37,6 +37,8 @@ jobs:
           XCURSOR_SIZE: 36
           XCURSOR_THEME: DMZ-White
         run: xvfb-run -a -s "-screen 0 1920x1200x24" node demo/record.mjs recording
+      - name: Make small videos and the GIF for the README
+        run: node demo/encode.mjs recording
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

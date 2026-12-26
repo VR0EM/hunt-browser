@@ -104,6 +104,7 @@ const hb = async (...args) => {
   cue("agent", `hb ${args.map((a) => (/^[\w./:-]+$/.test(a) ? a : `"${a}"`)).join(" ")}`);
   const r = await shell(args);
   if (r.code) throw new Error(`hb ${args.join(" ")}: ${r.out}`);
+  return r.out;
 };
 async function scene(name, play) {
   cues = [];
@@ -130,8 +131,7 @@ async function scene(name, play) {
 
 try {
   for (const l of ["a", "b"]) {
-    await ask("open", { ref: `acme/${l}`, url: `${site}/login?user=${l}` });
-    await ask("open", { ref: `acme/${l}`, url: `${site}/board` });
+    await ask("open", { ref: `acme/${l}`, url: `${site}/login?user=${l}&board` });
     S.update(`acme/${l}`, { ready: true });
     await shell(["pw", `acme/${l}`, "snapshot"]); // the first connection takes a moment
   }
@@ -176,8 +176,9 @@ try {
     await sleep(1300);
     await hb("front", "acme/b");
     await sleep(1600);
-    await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1");
-    await sleep(1500);
+    const verdict = /! (.+)/.exec(await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1"))[1].trim();
+    cue("result", `Invoice 1 belongs to A. ${verdict}`);
+    await sleep(3000);
   });
   await shell(["front", "acme/a"]);
   await sleep(3000);
@@ -220,4 +221,19 @@ try {
   await shell(["stop"]);
   app.stop();
 }
+const read = (f) => JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"));
+const events = (name) => {
+  const { timeline } = read(`${name}/timeline.json`),
+    t = timeline[0].at;
+  return timeline
+    .filter((e) => e.kind !== "cleanup")
+    .map(({ at, as, action, result, ok, received }) => ({ ms: at - t, as, action, result, ok, received }));
+};
+fs.writeFileSync(
+  path.join(OUT, "demo.json"),
+  JSON.stringify({
+    clips: Object.fromEntries(["login", "agent", "bug"].map((n) => [n, read(`${n}.json`)])),
+    runs: { found: events("found"), fixed: events("fixed") },
+  }),
+);
 process.exit();

@@ -59,7 +59,10 @@ export async function start({ port = 0, leaky = true } = {}) {
       const n = u.searchParams.get("user"),
         s = randomUUID();
       sess[s] = byLetter[n] || n;
-      r.writeHead(302, { "set-cookie": `sid=${s}; HttpOnly; SameSite=Strict; Path=/`, location: "/" });
+      r.writeHead(302, {
+        "set-cookie": `sid=${s}; HttpOnly; SameSite=Strict; Path=/`,
+        location: u.searchParams.has("board") ? "/board" : "/",
+      });
       return r.end();
     }
     // The pages of the demo. Any password will do; you+acme-c@example.com is carol.
