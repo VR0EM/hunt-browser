@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { acct, ask, B, clickDone, endpoint, evalIn, H1, hb, HOME, info, R, raw, S, sleep, state, url } from "./brave-setup.mjs";
 
@@ -100,27 +101,52 @@ test("service gone and its port taken: hb says so instead of 'closed'", async ()
       403,
     );
 });
+/** The live sidebar: runs something in it. */
+async function sidebar() {
+  const c = await raw(),
+    t = (await c.send("Target.getTargets")).targetInfos.find((t) => t.url.endsWith("/side.html"));
+  assert.ok(t, "the sidebar is open");
+  const { sessionId } = await c.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
+  const run = async (expression) =>
+    (await c.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId)).result.value;
+  const until = async (expression, ms = 6000) => {
+    for (let end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await run(expression)) return true;
+    return false;
+  };
+  return { run, until, close: () => c.close() };
+}
 test("after an update the open window gets the new sidebar; Playwright finds its way back", async () => {
   assert.match((await hb("pw", "fake/a", "snapshot")).out, /Hello alice/);
-  const file = path.join(HOME, "ext", "side.js"),
+  const side = await sidebar(),
+    file = path.join(HOME, "ext", "side.js"),
     now = fs.readFileSync(file, "utf8");
+  await side.run("window.before=1");
   fs.writeFileSync(file, "document.title='old'");
   await killService();
   assert.match((await hb("pw", "fake/a", "snapshot")).out, /Hello alice/);
   assert.equal(fs.readFileSync(file, "utf8"), now);
-  const c = await raw(),
-    side = async () => (await c.send("Target.getTargets")).targetInfos.find((t) => t.url.endsWith("/side.html"));
-  if (await side()) {
-    const { sessionId } = await c.send("Target.attachToTarget", { targetId: (await side()).targetId, flatten: true });
-    let text = "";
-    for (let i = 0; i < 60 && !text.includes("Pause the agent"); i++) {
-      await sleep(50);
-      text = (await c.send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true }, sessionId)).result
-        .value;
-    }
-    assert.match(text, /Pause the agent/);
-  }
-  c.close();
+  assert.ok(await side.until("!window.before&&document.body.innerText.includes('Pause the agent')"), "it was loaded again");
+  side.close();
+});
+test("a program on the old port that never answers does not block the sidebar", async () => {
+  const { port: p } = info(),
+    side = await sidebar(),
+    held = [],
+    silent = net.createServer((s) => held.push(s.on("error", () => {})));
+  await killService();
+  silent.on("error", () => setTimeout(() => silent.listen(p, "127.0.0.1"), 50));
+  silent.listen(p, "127.0.0.1");
+  await new Promise((r) => silent.on("listening", r));
+  await side.run("busy=false;act('pause');1");
+  assert.ok(await side.until("!busy", 10_000), "the button works again");
+  silent.close(); // it keeps the connections it had
+  assert.match((await hb()).out, /Brave is open/);
+  assert.ok(await side.until("state&&!busy"));
+  await side.run("act('pause');1");
+  assert.ok(await side.until("state?.paused&&!busy"));
+  for (const s of held) s.destroy();
+  side.close();
+  await clickDone();
 });
 test("pausing while Brave is still starting: it opens, but nobody stays connected", async () => {
   const { Engine } = await import("../lib/engine.mjs"),
@@ -146,6 +172,14 @@ test("pausing while Brave is still starting: it opens, but nobody stays connecte
       assert.ok(e.of("fake/a").length);
       await e.quit();
     }
+    // Paused while Brave was closed: opening it changes nothing about that.
+    const e = new Engine({ origin: `http://127.0.0.1:${service.port}`, config: service, service }, () => {});
+    await e.pause();
+    await Promise.all([e.start(), sleep(300).then(() => e.pause())]);
+    assert.deepEqual([e.running, e.paused, e.cdp.closed], [true, true, true]);
+    await e.resume();
+    assert.deepEqual([e.paused, e.cdp.closed], [false, false]);
+    await e.quit();
   } finally {
     blank.closeAllConnections();
     blank.close();

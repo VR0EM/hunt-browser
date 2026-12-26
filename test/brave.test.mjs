@@ -576,6 +576,20 @@ test("starting right after stopping: Brave stays under control", async () => {
   assert.equal((await R.send(acct("b"), "/api/notes/2")).status, 200);
   await R.done();
 });
+test("a WebSocket the app refuses never opened, so it did not end either", async () => {
+  const { lan } = await import("../lib/worker.mjs"),
+    ends = [];
+  lan.clear(); // then Brave refuses it twice: first as an address on the local network, then the app itself
+  app.project.members.delete("alice");
+  try {
+    const r = await R.openStream(acct("a"), "/socket", { socket: true, onEnd: (why) => ends.push(why) });
+    assert.match(r.error, /did not open/);
+    await sleep(200);
+    assert.deepEqual(ends, []);
+  } finally {
+    app.project.members.add("alice");
+  }
+});
 test("proxy: scope only, with a restart, and closed when it goes away", async () => {
   const via = [],
     px = http.createServer((q, r) => {

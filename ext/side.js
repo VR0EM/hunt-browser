@@ -24,19 +24,20 @@ async function sign(text) {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+/** Never waits forever: a program that listens but does not answer would block every button. */
+const post = (at, seconds, more) => fetch(service + at, { method: "POST", signal: AbortSignal.timeout(seconds * 1000), ...more });
 async function meet() {
   const c = crypto.randomUUID(),
-    d = await (await fetch(`${service}/hello?c=${c}`, { method: "POST" })).json(); // POST: only then Brave says that we are the sidebar
+    d = await (await post(`/hello?c=${c}`, 3)).json(); // POST: only then Brave says that we are the sidebar
   if (d.proof !== (await sign(`service ${c} ${d.nonce}`))) throw new Error("That is not hunt-browser");
   nonce = d.nonce;
 }
 async function call(name, body = {}, again = true) {
   try {
-    if (!nonce) await meet();
+    if (!nonce || name !== "state") await meet(); // a button first checks who is there now
     const text = JSON.stringify(body),
       signed = await sign(`${nonce} ${name} ${text}`),
-      r = await fetch(`${service}/api/${name}`, {
-        method: "POST",
+      r = await post(`/api/${name}`, name === "state" ? 3 : 30, {
         headers: { "x-hb-sign": signed, "content-type": "application/json" },
         body: text,
       });
@@ -51,7 +52,7 @@ async function call(name, body = {}, again = true) {
     return d;
   } catch (e) {
     if (!e.answered) nonce = null;
-    throw e;
+    throw ["TypeError", "TimeoutError"].includes(e.name) ? new Error("hunt-browser does not answer. Try again in a moment") : e;
   }
 }
 async function act(name, body) {

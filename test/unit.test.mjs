@@ -399,6 +399,15 @@ test("two commands at once start one service", async () => {
     });
   fs.writeFileSync(lock, ""); // left behind by a command that was killed a minute ago
   fs.utimesSync(lock, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+  fs.mkdirSync(`${lock}.clearing`); // ... as was the command that was clearing it
+  fs.utimesSync(`${lock}.clearing`, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
+  const alone = await run();
+  assert.match(alone, /^\d+$/, "one command is enough to get going again");
+  process.kill(+alone);
+  while (fs.existsSync(path.join(process.env.HUNT_HOME, "service.json")) && process.platform !== "win32")
+    await new Promise((r) => setTimeout(r, 20));
+  fs.writeFileSync(lock, "");
+  fs.utimesSync(lock, Date.now() / 1000 - 60, Date.now() / 1000 - 60);
   const pids = await Promise.all([run(), run(), run(), run()]);
   try {
     assert.match(pids[0], /^\d+$/);

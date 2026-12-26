@@ -38,7 +38,7 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 - **Session cookies on disk.** Brave forgets session cookies in containers when it closes. hunt-browser keeps them in
   `~/.hunt-browser/sessions.json` until that account is opened again. That file is not encrypted. Use this browser for test accounts only.
 - **The service's key on disk.** While Brave is open, the key of the service is in `~/.hunt-browser`, readable only by you. Whoever can read
-  your files can use it. The sidebar never sends its key: it signs its questions and checks that the answers are signed too. It changes every time you open Brave.
+  your files can use it. The sidebar never sends its key: it signs its questions and checks that the answers are signed too. It changes when you open Brave again after `hb stop`; `hb restart` keeps it.
 - **Redaction is a safety net,** not a guarantee. Read a report before you send it.
 - **Brave updates.** Adding a container uses the handler behind Brave's own settings page. If an update breaks that, `hb` says so and you
   can add the container by hand in `brave://settings/braveContent`.
