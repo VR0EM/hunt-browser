@@ -13,9 +13,10 @@ const ffmpeg = (...a) => execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...
 
 for (const n of names) {
   const src = path.join(IN, `${n}.mkv`);
-  ffmpeg("-i", src, "-c:v", "libx264", "-preset", "veryslow", "-crf", 23, "-pix_fmt", "yuv420p", "-movflags", "+faststart", path.join(OUT, `${n}.mp4`)); // prettier-ignore
-  ffmpeg("-i", src, "-frames:v", 1, "-quality", 82, path.join(OUT, `${n}.webp`));
-  ffmpeg("-i", src, "-vf", "fps=1/1.5,scale=800:-1,tile=3x4", "-frames:v", 1, path.join(IN, `${n}-sheet.png`)); // to check by eye
+  const from = ["-ss", clips[n].skip, "-i", src];
+  ffmpeg(...from, "-c:v", "libx264", "-preset", "veryslow", "-crf", 23, "-pix_fmt", "yuv420p", "-movflags", "+faststart", path.join(OUT, `${n}.mp4`)); // prettier-ignore
+  ffmpeg(...from, "-frames:v", 1, "-quality", 82, path.join(OUT, `${n}.webp`));
+  ffmpeg(...from, "-vf", "fps=1/1.5,scale=800:-1,tile=3x4", "-frames:v", 1, path.join(IN, `${n}-sheet.png`)); // to check by eye
 }
 
 // The GIF: all clips after each other, a bar below with what is happening.
@@ -33,7 +34,7 @@ const parts = names.map((n, i) => {
   return `[${i}:v]fps=12,scale=1000:-2:flags=lanczos,pad=iw:ih+${BAR}:0:0:0x17191D,${words.join(",")},setpts=PTS/1.15[v${i}]`;
 });
 const all = `${parts.join(";")};${names.map((_, i) => `[v${i}]`).join("")}concat=n=${names.length}:v=1:a=0`;
-const inputs = names.flatMap((n) => ["-i", path.join(IN, `${n}.mkv`)]);
+const inputs = names.flatMap((n) => ["-ss", clips[n].skip, "-i", path.join(IN, `${n}.mkv`)]);
 ffmpeg(
   ...inputs,
   "-filter_complex",

@@ -33,6 +33,10 @@ S.setSetting("debloat", true);
 S.create("acme", ["a", "b", "c"], { url: `${site}/board`, domains: ["acme.localhost"] });
 for (const [l, role] of Object.entries({ a: "owner", b: "member", c: "member" })) S.update(`acme/${l}`, { role });
 
+// Brave would offer to save the password, right on top of the sidebar.
+fs.mkdirSync(path.join(B.PROFILE, "Default"), { recursive: true });
+fs.writeFileSync(path.join(B.PROFILE, "Default", "Preferences"), JSON.stringify({ credentials_enable_service: false }));
+
 // ---- the human: a real mouse and keyboard ----
 const x11 = (...a) => execFileSync("xdotool", a.map(String));
 let at = [640, 520];
@@ -125,7 +129,21 @@ async function scene(name, play) {
     const seconds = now();
     rec.stdin.write("q");
     await ended;
-    fs.writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify({ seconds: +seconds.toFixed(2), cues }, null, 2));
+    // The recording starts a little before the scene does; both end together.
+    const length = execFileSync("ffprobe", [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "csv=p=0",
+        path.join(OUT, `${name}.mkv`),
+      ]),
+      skip = Math.max(0, Number(length) - seconds);
+    fs.writeFileSync(
+      path.join(OUT, `${name}.json`),
+      JSON.stringify({ skip: +skip.toFixed(2), seconds: +seconds.toFixed(2), cues }),
+    );
   }
 }
 
@@ -169,16 +187,18 @@ try {
   await sleep(3000);
 
   await scene("agent", async () => {
-    await sleep(700);
+    await sleep(500);
+    const verdict = /! (.+)/.exec(await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1"))[1].trim();
+    cue("result", `Invoice 1 belongs to A. B ${verdict.replace(/ a$/, " A")}.`);
+    await sleep(3000);
     await hb("pw", "acme/a", "fill", "getByLabel('Note')", "Homepage copy is approved.");
     await sleep(500);
     await hb("pw", "acme/a", "click", "getByRole('button', { name: 'Save' })");
     await sleep(1300);
     await hb("front", "acme/b");
-    await sleep(1600);
-    const verdict = /! (.+)/.exec(await hb("diff", "acme", "a", "b", "GET", "/api/invoices/1"))[1].trim();
-    cue("result", `Invoice 1 belongs to A. ${verdict}`);
-    await sleep(3000);
+    await sleep(600);
+    cue("result", "B sees the new note, live.");
+    await sleep(2400);
   });
   await shell(["front", "acme/a"]);
   await sleep(3000);
