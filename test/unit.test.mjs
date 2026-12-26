@@ -264,6 +264,53 @@ test("cookies on the marker's domain are refused in every spelling", async () =>
   assert.match(refusal("Fetch.continueRequest", { requestId: "1", url: "file:///etc/hosts" }), /Only http/);
   assert.equal(refusal("Fetch.continueRequest", { requestId: "1" }), null);
 });
+test("gate: a tool cannot choose where downloads go: Brave never hears about it", async () => {
+  const { EventEmitter } = await import("node:events"),
+    { WebSocketServer } = await import("ws"),
+    { gate } = await import("../lib/gate.mjs"),
+    brave = new WebSocketServer({ port: 0, host: "127.0.0.1" }),
+    asked = [],
+    answers = new Map();
+  await new Promise((r) => brave.once("listening", r));
+  brave.on("connection", (w) =>
+    w.on("message", (d) => {
+      const m = JSON.parse(d);
+      asked.push(m.method);
+      w.send(JSON.stringify({ id: m.id, result: {} }));
+    }),
+  );
+  const client = Object.assign(new EventEmitter(), { readyState: 1, close() {} });
+  const until = async (ok) => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(ok());
+  };
+  client.send = (d) => answers.set(JSON.parse(d).id, JSON.parse(d));
+  gate(
+    client,
+    { wsUrl: `ws://127.0.0.1:${brave.address().port}`, onLeave: () => () => {}, refOf: async () => null },
+    "a/b",
+    () => {},
+  );
+  try {
+    ["Browser.setDownloadBehavior", "Page.setDownloadBehavior", "Browser.getVersion"].forEach((method, i) =>
+      client.emit("message", JSON.stringify({ id: i + 1, method, params: { behavior: "allow", downloadPath: "/tmp/x" } })),
+    );
+    await until(() => answers.size >= 3);
+    assert.deepEqual(answers.get(1).result, {});
+    assert.ok(asked.includes("Browser.getVersion"));
+    assert.ok(!asked.some((m) => /Download/.test(m)), asked.join());
+  } finally {
+    client.emit("close");
+    for (const w of brave.clients) w.terminate();
+    brave.close();
+  }
+});
+test("your own program can load an account and use it", async () => {
+  const lib = await import("hunt-browser");
+  S.create("own", ["a"], { url: "https://own.test", domains: ["own.test"] });
+  assert.equal(lib.account("own/a").program.name, "own");
+  await assert.rejects(lib.send(lib.account("own/a"), "https://example.com/"), /outside the scope/);
+});
 test("a script waiting for the next page does nothing on a settings page, an extension or a file", async () => {
   const { onlyOnPages } = await import("../lib/gate.mjs"),
     { runInNewContext } = await import("node:vm");

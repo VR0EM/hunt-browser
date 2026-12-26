@@ -114,7 +114,7 @@ function row(a) {
       try {
         await navigator.clipboard.writeText(a.alias);
       } catch {
-        message = "Could not copy. Select the address by hand.";
+        message = `Could not copy. Select it here: ${a.alias}`;
         return draw();
       }
       copy.textContent = "Copied";
@@ -154,6 +154,7 @@ function draw() {
   }
   $("add").hidden = !p;
   $("add").disabled = !!state?.paused;
+  document.body.setAttribute("aria-busy", busy);
   $("note").textContent = !state
     ? "No connection to hunt-browser. Start it with: hb ui"
     : message ||
@@ -161,7 +162,9 @@ function draw() {
         ? "No programs yet. Run hb in a terminal to see how to add one."
         : outside()
           ? "This tab belongs to no account. Do not log in here; pick an account above."
-          : "");
+          : state.paused && !state.login
+            ? "The agent is paused."
+            : "");
   $("note").classList.toggle("error", !state || !!message);
   const c = $("control");
   c.hidden = !state;

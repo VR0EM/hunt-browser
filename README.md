@@ -97,7 +97,8 @@ Try it without touching anyone's server: `npm run demo` starts a fake app with a
 
 Put `scripts/<name>.mjs` next to `sweep.mjs` with
 `export default async ({ program, accounts, flags, send, compare, Watcher, connect, print, redact }) => {}` and run it with
-`hb run <program> <name> a b`.
+`hb run <program> <name> a b`. `lib/index.mjs` lists everything it gets. From a program of your own:
+`import { account, send } from "hunt-browser"`, then `await send(account("acme/a"), "/api/me")`.
 
 ## Proxy
 

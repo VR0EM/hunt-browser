@@ -75,7 +75,7 @@ always runs, also when a later step fails or you press Ctrl-C.
 - a status number.
 
 With `within`, a request that only reads is repeated until it does what you expect, for at most that many seconds. Every step can have a
-`note`, and the experiment an `object`: a short description for in the report.
+`note`, and the experiment an `object`: a short description. Both end up in the report.
 
 Add `auth: true` to the experiment to send the login headers the app itself uses. A POST that only reads (a GraphQL query), or a
 WebSocket message that only subscribes, needs `readOnly: true`. That is your promise; the tool cannot check it.

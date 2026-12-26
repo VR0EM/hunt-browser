@@ -175,7 +175,11 @@ test("pausing while Brave is still starting: it opens, but nobody stays connecte
     // Paused while Brave was closed: opening it changes nothing about that.
     const e = new Engine({ origin: `http://127.0.0.1:${service.port}`, config: service, service }, () => {});
     await e.pause();
-    await Promise.all([e.start(), sleep(300).then(() => e.pause())]);
+    const starting = e.start();
+    await sleep(300);
+    await e.pause();
+    assert.equal(e.cdp.closed, true, "pausing again waits until nothing is connected");
+    await starting;
     assert.deepEqual([e.running, e.paused, e.cdp.closed], [true, true, true]);
     await e.resume();
     assert.deepEqual([e.paused, e.cdp.closed], [false, false]);

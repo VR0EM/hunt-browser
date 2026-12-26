@@ -21,8 +21,9 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 
 - **It is no cage for a hostile agent.** An agent that can run any command on your computer runs as you: it could imitate the sidebar or
   read your files. The pause and the separation prevent mistakes and accidental access, not deliberate attacks. If you do not trust
-  the agent, run it in a separate user account or a virtual machine, and give it only the address from `hb cdp`:
-  its key opens that one account and nothing else.
+  the agent, run it in a virtual machine and forward only the service's port (the one in the address from `hb cdp`) to the same port on
+  127.0.0.1 there. The key in that address opens one account and nothing else. A separate user account on the same computer is not
+  enough: it can still reach the debugging port, see below.
 - **Browsing is not limited to the scope.** Once a tab is open, you, Playwright (`hb pw`) and other tools (`hb cdp`) can go anywhere on
   the web. The scope check covers the requests of `as`, `diff`, `run` and `experiment`, with their redirects, and the address you give to
   `open`, `login` and `visit`, without the redirects that page makes.

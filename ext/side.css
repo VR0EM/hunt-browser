@@ -85,6 +85,12 @@ ul {
   opacity: 0.5;
   cursor: default;
 }
+/* A click is being handled. Only shown when that takes a moment, so quick ones do not flicker. */
+[aria-busy="true"] :is(.row, .alias) {
+  opacity: 0.5;
+  cursor: progress;
+  transition: opacity 0.15s 0.3s;
+}
 .row.quiet:disabled {
   opacity: 0.75;
 }
@@ -174,8 +180,9 @@ ul {
 #note.error {
   color: light-dark(#b3261e, #ffb4ab);
 }
+/* Not hidden: a screen reader only announces what changes in an element that was already there. */
 #note:empty {
-  display: none;
+  margin: 0;
 }
 footer {
   padding: 8px 10px 10px;

@@ -162,12 +162,6 @@ test("gate: no way out through files, settings, extensions, the debugging port o
     for (let i = 0; i < 40 && !(await js("document.querySelector('textarea').value")); i++) await sleep(50);
     assert.equal(await js("document.querySelector('textarea').value"), "v");
 
-    // The answer is yes, but nothing changes: downloads never go to a folder the tool picks.
-    const drop = path.join(HOME, "drop");
-    await c.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: drop });
-    await c.send("Page.setDownloadBehavior", { behavior: "allow", downloadPath: drop }, s);
-    assert.equal(fs.existsSync(drop), false);
-
     const cookie = { name: "account", value: "fake/b", secure: true };
     for (const x of [
       { url: "https://hunt-browser.invalid/" },
@@ -542,6 +536,15 @@ test("sidebar: focus stays, the list stays open, everything has a name", async (
     assert.equal(await js("option.isConnected"), true);
     await js("act('close',{ref:'fake/a'})");
     assert.equal(await js("document.querySelector('#note').className"), "error");
+    // What the human sees while something is going on.
+    const shown = "[document.body.getAttribute('aria-busy'),document.querySelector('#note').textContent]";
+    assert.deepEqual(await js(`message='';state.paused=true;draw();${shown}`), ["false", "The agent is paused."]);
+    assert.deepEqual(await js(`state.login='fake/a';busy=true;draw();${shown}`), ["true", ""]);
+    // Without a clipboard the address appears where it can be selected.
+    const failed = `(async()=>{busy=false;state.programs[0].accounts[0].alias='x+a@mail.test';state.login='fake/a';
+      navigator.clipboard.writeText=()=>Promise.reject();draw();await document.querySelector('.alias').onclick();
+      const note=document.querySelector('#note');return[note.textContent,getComputedStyle(note).userSelect]})()`;
+    assert.deepEqual(await js(failed), ["Could not copy. Select it here: x+a@mail.test", "auto"]);
   } finally {
     await r.send("Target.closeTarget", { targetId });
     r.close();

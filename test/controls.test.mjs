@@ -8,8 +8,11 @@ import { app, ask, example, go, HOME, login, plan, R, report, S, sleep, streams,
 
 test("report: a table, controls, and no secrets", async () => {
   app.leaky = true;
-  const r = await go({ ...plan(streams.fetch), title: "Does you@example.com leak?", object: "project ?token=abcdef123" }),
+  const x = plan(streams.fetch);
+  x.steps = x.steps.map((s, i) => (i ? s : { ...s, note: "before anything changed" }));
+  const r = await go({ ...x, title: "Does you@example.com leak?", object: "project ?token=abcdef123" }),
     md = report(r);
+  assert.match(md, /\n1\. .*\(before anything changed\)\n/);
   assert.match(md, /\| \*\*data delivered\*\* \|/);
   assert.match(md, /## Controls\n\n- Passed: Session check before, A and C logged in/);
   assert.match(md, /11\. C: watch the stream for `MARK2-/);
