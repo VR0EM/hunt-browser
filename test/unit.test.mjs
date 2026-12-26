@@ -276,7 +276,13 @@ test("gate: a tool cannot choose where downloads go: Brave never hears about it"
     w.on("message", (d) => {
       const m = JSON.parse(d);
       asked.push(m.method);
-      w.send(JSON.stringify({ id: m.id, result: {} }));
+      w.send(
+        JSON.stringify({
+          id: m.id,
+          sessionId: m.sessionId,
+          result: m.method === "Target.attachToTarget" ? { sessionId: "s" } : {},
+        }),
+      );
     }),
   );
   const client = Object.assign(new EventEmitter(), { readyState: 1, close() {} });
@@ -287,17 +293,23 @@ test("gate: a tool cannot choose where downloads go: Brave never hears about it"
   client.send = (d) => answers.set(JSON.parse(d).id, JSON.parse(d));
   gate(
     client,
-    { wsUrl: `ws://127.0.0.1:${brave.address().port}`, onLeave: () => () => {}, refOf: async () => null },
+    { wsUrl: `ws://127.0.0.1:${brave.address().port}`, onLeave: () => () => {}, refOf: async () => "a/b" },
     "a/b",
     () => {},
   );
   try {
-    ["Browser.setDownloadBehavior", "Page.setDownloadBehavior", "Browser.getVersion"].forEach((method, i) =>
-      client.emit("message", JSON.stringify({ id: i + 1, method, params: { behavior: "allow", downloadPath: "/tmp/x" } })),
-    );
-    await until(() => answers.size >= 3);
-    assert.deepEqual(answers.get(1).result, {});
-    assert.ok(asked.includes("Browser.getVersion"));
+    const say = async (id, method, params, sessionId) => {
+      client.emit("message", JSON.stringify({ id, method, params, sessionId }));
+      await until(() => answers.has(id));
+      return answers.get(id);
+    };
+    const where = { behavior: "allow", downloadPath: "/tmp/x" };
+    assert.equal((await say(1, "Target.attachToTarget", { targetId: "t", flatten: true })).result.sessionId, "s");
+    // The answer is yes, but nothing changes.
+    assert.deepEqual((await say(2, "Browser.setDownloadBehavior", where)).result, {});
+    assert.deepEqual((await say(3, "Page.setDownloadBehavior", where, "s")).result, {});
+    await say(4, "Page.enable", {}, "s");
+    assert.ok(asked.includes("Page.enable"));
     assert.ok(!asked.some((m) => /Download/.test(m)), asked.join());
   } finally {
     client.emit("close");
