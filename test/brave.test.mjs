@@ -396,12 +396,32 @@ test("Playwright only drives the right account", async () => {
   assert.match((await hb("pw", "fake/b", "cookie-list")).out, /prints cookies/);
 });
 test("requests as two accounts at once leave the tab in front where it was", async () => {
-  assert.equal((await hb("front", "fake/b")).code, 0);
-  for (let i = 0; i < 3; i++) {
-    await Promise.all(["a", "b"].map((l) => R.send(acct(l), "/api/notes/1")));
-    await R.done();
-    await sleep(300);
-    assert.equal(await evalIn("b", "document.visibilityState"), "visible", `round ${i + 1}`);
+  const c = await raw(),
+    inFront = async () => {
+      const seen = [];
+      for (const { targetId, url } of (await c.send("Target.getTargets")).targetInfos.filter((t) =>
+        t.url.includes("fake.test"),
+      )) {
+        const { sessionId } = await c.send("Target.attachToTarget", { targetId, flatten: true }),
+          { result } = await c.send("Runtime.evaluate", { expression: "document.visibilityState" }, sessionId);
+        await c.send("Target.detachFromTarget", { sessionId });
+        if (result.value === "visible") seen.push(`${targetId} ${url}`);
+      }
+      return seen;
+    };
+  try {
+    for (const l of ["a", "b", "a", "b"]) {
+      assert.equal((await hb("front", `fake/${l}`)).code, 0);
+      await sleep(300);
+      const before = await inFront();
+      assert.equal(before.length, 1);
+      await Promise.all(["a", "b"].map((x) => R.send(acct(x), "/api/notes/1")));
+      await R.done();
+      await sleep(300);
+      assert.deepEqual(await inFront(), before, `${l} was in front`);
+    }
+  } finally {
+    c.close();
   }
 });
 test("worker tabs are not left behind", async () => {
