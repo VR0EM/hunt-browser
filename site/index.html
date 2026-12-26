@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hunt-browser: every bug bounty test account in one window</title>
+    <meta
+      name="description"
+      content="Each bug bounty test account gets its own container in one Brave window. You log in, your AI agent does the clicking, one account at a time."
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0e1013" />
+    <link rel="canonical" href="https://vr0em.github.io/hunt-browser/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://vr0em.github.io/hunt-browser/" />
+    <meta property="og:title" content="hunt-browser" />
+    <meta property="og:description" content="Every bug bounty test account in one Brave window, for you and your AI agent." />
+    <meta property="og:image" content="https://vr0em.github.io/hunt-browser/media/card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="preload" href="mona-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script src="main.js" type="module"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="bar">
+      <header class="wrap">
+        <a class="brand" href="#main"><img src="icon.svg" width="28" height="28" alt="" />hunt-browser</a>
+        <nav aria-label="Main">
+          <a href="#experiments">Experiments</a>
+          <a href="#start">Get started</a>
+          <a href="#questions">Questions</a>
+          <a href="https://github.com/VR0EM/hunt-browser">GitHub</a>
+        </nav>
+      </header>
+    </div>
+
+    <main id="main">
+      <section class="hero" id="hero" data-account="a">
+        <div class="wrap">
+          <h1>Every test account. One window.</h1>
+          <p class="lead">
+            Each bug bounty account gets its own container in Brave. You log in, your AI agent does the clicking, one account at a
+            time.
+          </p>
+          <p class="actions">
+            <a class="button solid" href="#start">Get started</a>
+            <a class="button" href="https://github.com/VR0EM/hunt-browser">
+              <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+                />
+              </svg>
+              View on GitHub
+            </a>
+          </p>
+
+          <div class="chapters" role="group" aria-label="Choose a clip">
+            <button type="button" data-clip="login" aria-pressed="true">You log in</button>
+            <button type="button" data-clip="agent" aria-pressed="false">The agent works</button>
+            <button type="button" data-clip="bug" aria-pressed="false">A bug shows up</button>
+          </div>
+          <div class="window">
+            <video
+              id="video"
+              muted
+              playsinline
+              preload="metadata"
+              width="1920"
+              height="1200"
+              poster="media/login.webp"
+              src="media/login.mp4"
+              aria-label="Recording of hunt-browser with a fake app"
+              aria-describedby="caption"
+            ></video>
+            <div class="said">
+              <p id="caption" class="you">
+                <b>You</b> <span>Click account c. It opens in its own container, and the agent is paused.</span>
+              </p>
+              <button id="play" type="button">Play</button>
+            </div>
+          </div>
+          <p class="fine">The real tool, recorded with the fake app that comes with it.</p>
+        </div>
+      </section>
+
+      <div class="rows wrap">
+        <section class="row">
+          <div>
+            <h2>You hold the logins.</h2>
+            <p>
+              Click an account and log in yourself, with your own password manager. Meanwhile every connection to the browser is
+              closed.
+            </p>
+            <p>The agent continues when you click Done logging in. No command can do that for you.</p>
+          </div>
+          <figure class="stage" data-account="c">
+            <img
+              src="media/sidebar.webp"
+              width="1140"
+              height="900"
+              loading="lazy"
+              alt="The sidebar with accounts a, b and c. Account c is logging in; below is the button Done logging in."
+            />
+          </figure>
+        </section>
+
+        <section class="row">
+          <div>
+            <h2>One agent, one account.</h2>
+            <p>
+              A tool that works as account a gets a filtered connection. Your other accounts, your extensions and your settings do
+              not exist for it.
+            </p>
+            <p>That keeps test data where it belongs, and a lead from being your own mix-up.</p>
+          </div>
+          <div class="stage views" data-account="a">
+            <div>
+              <h3>What you see</h3>
+              <ul>
+                <li><i class="dot a"></i>Account a</li>
+                <li><i class="dot b"></i>Account b</li>
+                <li><i class="dot c"></i>Account c</li>
+                <li><i class="dot"></i>Password manager</li>
+                <li><i class="dot"></i>Browser settings</li>
+              </ul>
+            </div>
+            <div>
+              <h3>What the agent sees</h3>
+              <ul>
+                <li><i class="dot a"></i>Account a</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="row">
+          <div>
+            <h2>Ask twice. Compare.</h2>
+            <p>
+              Send one request as A and as B, and see who gets what. Or let it repeat every GET request of A's app as B, and only
+              look at the answers that match.
+            </p>
+            <p>A match is a lead, not a finding. You decide whether that data was private.</p>
+          </div>
+          <div class="stage" data-account="b">
+            <pre class="terminal" id="diff" tabindex="0" aria-label="Output of hb diff"></pre>
+          </div>
+        </section>
+      </div>
+
+      <section class="experiment wrap" id="experiments">
+        <h2>Removed, but still listening.</h2>
+        <p class="lead">
+          Some bugs only appear in the right order. Describe the steps in a small file, and hunt-browser runs them across accounts
+          while it listens to their live streams. This is a real run.
+        </p>
+        <div class="chapters" role="group" aria-label="Choose a run">
+          <button type="button" data-run="found" aria-pressed="true">With the bug</button>
+          <button type="button" data-run="fixed" aria-pressed="false">After the fix</button>
+        </div>
+        <div class="tracks">
+          <div id="lanes">
+            <noscript>A removes C. C's next request is denied, but the open stream of C still receives new text.</noscript>
+          </div>
+          <p id="verdict" role="status"></p>
+        </div>
+        <p class="fine">
+          Every run checks itself: if a control fails, the result is called invalid.
+          <a href="https://github.com/VR0EM/hunt-browser/blob/main/docs/experiments.md">How experiments work</a>
+        </p>
+      </section>
+
+      <section class="wrap features">
+        <h2>Built for the long hunt.</h2>
+        <div class="grid">
+          <div>
+            <h3>Stays in scope</h3>
+            <p>Requests the tool sends itself only go to the program's domains, at most four per second per command.</p>
+          </div>
+          <div>
+            <h3>Burp and Caido</h3>
+            <p>
+              Send the program's domains through your proxy and nothing else. If the proxy stops, requests fail instead of going
+              around it.
+            </p>
+          </div>
+          <div>
+            <h3>Any agent, any script</h3>
+            <p>Every Playwright command works per account. Other tools connect with an address that opens one account.</p>
+          </div>
+          <div>
+            <h3>Writes only when asked</h3>
+            <p>A request that can change data needs <code>--write</code>, and an experiment first shows its plan.</p>
+          </div>
+          <div>
+            <h3>Reports you can hand in</h3>
+            <p>A timeline, the controls and the steps to reproduce, with tokens and email addresses removed.</p>
+          </div>
+          <div>
+            <h3>Survives your laptop lid</h3>
+            <p>After sleep it connects again. Tabs and logins stay, and a pause stays a pause.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap start" id="start">
+        <h2>Ready in three steps.</h2>
+        <ol class="grid">
+          <li>
+            <h3>Install</h3>
+            <p>
+              You need <a href="https://brave.com/download/">Brave</a> 1.95 or newer and
+              <a href="https://nodejs.org">Node.js</a> 22 or newer, on macOS, Linux or Windows.
+            </p>
+          </li>
+          <li>
+            <h3>Add a program</h3>
+            <p>Give it a name, your accounts, and the domains that are in scope.</p>
+          </li>
+          <li>
+            <h3>Log in</h3>
+            <p>
+              Open the window, click an account in the sidebar, and log in. Then tell your agent to read <code>hb help</code>.
+            </p>
+          </li>
+        </ol>
+        <div class="code">
+          <button type="button" id="copy">Copy</button>
+          <pre tabindex="0" aria-label="Commands"><code id="commands">git clone https://github.com/VR0EM/hunt-browser.git
+cd hunt-browser
+npm ci --ignore-scripts
+npm link
+
+hb new acme a b --url https://app.example.com --domains example.com
+hb ui</code></pre>
+        </div>
+        <p class="fine">Want to look around first? <code>npm run demo</code> starts a fake app with a real bug in it.</p>
+      </section>
+
+      <section class="wrap questions" id="questions">
+        <h2>Questions.</h2>
+        <div>
+          <details>
+            <summary>Am I allowed to use this?</summary>
+            <p>
+              On programs that invite you to test, within their scope and rules, with accounts you own. If a program forbids
+              automation or AI, that counts here too.
+            </p>
+          </details>
+          <details>
+            <summary>Can the agent see my passwords?</summary>
+            <p>
+              While you log in, nothing is connected to the browser, and your password manager is never visible to a tool. But an
+              agent that can run any command on your computer runs as you. The separation prevents mistakes, not deliberate
+              attacks.
+              <a href="https://github.com/VR0EM/hunt-browser/blob/main/docs/security.md">The security model</a> says exactly where
+              it ends.
+            </p>
+          </details>
+          <details>
+            <summary>Does it find bugs by itself?</summary>
+            <p>No. It shows who gets what, and proves what happened in which order. Whether that is a bug is up to you.</p>
+          </details>
+          <details>
+            <summary>Do I need an AI agent?</summary>
+            <p>No. Everything is an ordinary command in your terminal, and your own scripts can use the same connections.</p>
+          </details>
+          <details>
+            <summary>Why Brave?</summary>
+            <p>It has containers built in, runs the extensions you know from Chrome, and works with Playwright.</p>
+          </details>
+          <details>
+            <summary>What happens to my normal Brave?</summary>
+            <p>
+              Nothing. hunt-browser has its own profile in <code>~/.hunt-browser</code>. Your own window can stay open next to it.
+            </p>
+          </details>
+          <details>
+            <summary>Where does my data go?</summary>
+            <p>
+              Nowhere. It runs on your computer, has no server of its own and collects nothing. Session cookies are kept in a file
+              that is not encrypted, so use it for test accounts only.
+            </p>
+          </details>
+          <details>
+            <summary>Who made this?</summary>
+            <p>VR0EM, a bug bounty hunter, together with Claude and Gemini.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>MIT license. Not affiliated with Brave Software.</p>
+        <p>
+          <a href="https://github.com/VR0EM/hunt-browser/blob/main/SECURITY.md">Report a security problem</a>
+          <a href="https://github.com/VR0EM/hunt-browser">github.com/VR0EM/hunt-browser</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" stroke-width="20" stroke-linecap="round">
+  <!-- One ring, three accounts. -->
+  <circle cx="64" cy="64" r="46" stroke="#E24B4A" stroke-dasharray="60 229.03" transform="rotate(-129 64 64)"/>
+  <circle cx="64" cy="64" r="46" stroke="#378ADD" stroke-dasharray="60 229.03" transform="rotate(-9 64 64)"/>
+  <circle cx="64" cy="64" r="46" stroke="#E0A02C" stroke-dasharray="60 229.03" transform="rotate(111 64 64)"/>
+  <circle cx="64" cy="64" r="13" fill="#8A93A3"/>
+</svg>

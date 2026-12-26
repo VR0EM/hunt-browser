@@ -1,34 +1,43 @@
-<img src="ext/icon.svg" width="64" height="64" alt="">
+<div align="center">
+
+<img src="ext/icon.svg" width="72" height="72" alt="">
 
 # hunt-browser
 
-[![test](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml/badge.svg)](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml)
+**All your bug bounty test accounts in one Brave window, for you and your AI agent.**
 
-One Brave window with all your bug bounty test accounts. You log in; your AI agent or your own scripts drive each account
-separately.
+[![test](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml/badge.svg)](https://github.com/VR0EM/hunt-browser/actions/workflows/test.yml)
+![Runs on macOS, Linux and Windows](https://img.shields.io/badge/runs%20on-macOS%2C%20Linux%2C%20Windows-545c69)
+[![MIT license](https://img.shields.io/badge/license-MIT-545c69)](LICENSE)
+
+[Website](https://vr0em.github.io/hunt-browser/) &nbsp;&nbsp; [Install](#install) &nbsp;&nbsp; [Experiments](docs/experiments.md) &nbsp;&nbsp; [Security model](docs/security.md)
+
+</div>
+
+![A human logs in to account c, an agent works as a, and c still gets updates after losing access](docs/demo.gif)
+
+<p align="center"><sub>The real tool with the fake app from this repo. <a href="https://vr0em.github.io/hunt-browser/">Watch it in full quality</a></sub></p>
 
 Testing access control means switching between accounts all day: a second browser, an incognito window, another profile.
-hunt-browser puts every account in its own Brave container with its own color, in one window.
+hunt-browser puts every account in its own Brave container with its own color, in one window. You log in; your AI agent or your own
+scripts drive each account separately.
+
+- **Separate logins, one window.** Every account has its own cookies and tab color. A small sidebar shows who is who.
+- **You stay in control.** Logging in is always done by a human. The agent is paused meanwhile, and only a click in the sidebar lets it
+  continue.
+- **Each tool sees one account.** Playwright, a script or an agent gets a filtered connection to that account's tabs. Other accounts,
+  extensions and settings do not exist for it.
+- **Compare accounts.** Send one request as A, as B and without a login, and see who gets what.
+- **Experiments.** Run steps in a fixed order across accounts while listening to live streams, with controls against false results.
+- **Scope is enforced** for every request the tool sends itself.
 
 It uses its own Brave profile in `~/.hunt-browser`, so your normal Brave stays as it is. Install the extensions you need there once,
 such as a password manager, and they work in every account.
 
-![The hunt-browser window with the sidebar](docs/window.png)
-
+> [!IMPORTANT]
 > **Only test what you are allowed to test.** Use it on programs that invite you to, within their scope and rules, with accounts you
 > own. If a program forbids automation or AI, that also counts for `sweep`, `experiment` and an agent that uses `hb pw`. Check every
 > lead by hand before you report it.
-
-## What it does
-
-- **Separate logins, one window.** Every account has its own cookies and tab color. A small sidebar shows who is who.
-- **Built for an agent, with you in control.** Logging in is always done by a human. While you log in the agent is paused, and only a
-  click in the sidebar lets it continue.
-- **Each tool sees one account.** Playwright, your scripts or an agent get a filtered connection to that account's tabs. Other
-  accounts, extensions and settings do not exist for them.
-- **Compare accounts.** Send one request as A, as B and without a login, and see who gets what.
-- **Experiments.** Run steps in a fixed order across accounts while listening to live streams, with controls against false results.
-- **Scope is enforced** for every request the tool sends itself.
 
 ## Install
 
@@ -113,8 +122,8 @@ openssl x509 -inform der -in cacert.der -pubkey -noout | openssl pkey -pubin -ou
 ```
 
 Does a program require a header on every request? Let a proxy add it, and list the program in a JSON file. Set `HUNT_PROGRAMS` to that
-file and those programs can never skip the proxy. You still create their accounts, without `--domains`: `hb new acme a b --url https://app.example.com`. Set the variable before you
-start `hb ui`.
+file before your first `hb` command, and those programs can never skip the proxy. You still create their accounts, without `--domains`:
+`hb new acme a b --url https://app.example.com`.
 
 ```json
 { "_proxy": { "address": "127.0.0.1:8080" }, "acme": { "domains": ["example.com"], "exclude": ["status.example.com"] } }

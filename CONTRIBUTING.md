@@ -14,3 +14,9 @@ npm run lint        # npm run format fixes the formatting
 - Changes to the account check, the pause, the scope or the gate need a test that fails without the change.
 - **Never put real targets, accounts, tokens or addresses in code, tests, issues or screenshots.** Use `example.com` and the fake app in
   `test/fixture.mjs`.
+
+## The website and the videos
+
+The website is the folder `site/`: plain HTML, CSS and JavaScript, no build step. The videos are recordings of the real tool with the
+fake app. After a visible change, start the workflow **record demo**, download its result, and copy `media/` to `site/media/` and
+`media/demo.gif` to `docs/`. `demo/record.mjs` is the script.
