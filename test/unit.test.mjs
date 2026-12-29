@@ -402,6 +402,8 @@ test("verdict: GraphQL answers: the kind of object, a cursor and the cost of a r
   assert.equal(of({ data: { __typename: "Query" } }, { data: { __typename: "Query" } }).code, "empty");
   assert.equal(of({ data: { order: { id: 7, name: "lamp" } } }, { data: { order: null } }).text, "gets no data");
   assert.equal(of({ data: { order: null } }, { data: { order: null } }).code, "empty");
+  const user = { name: "Alice Jones", email: "a@x.test" };
+  assert.equal(sign(of({ data: { x: 1 }, user }, { data: null, user })), "!", "no GraphQL: the rest of the answer counts too");
 });
 test("sweep and record: which requests are repeated, and how they are shown", async () => {
   const { repeatable, title } = await import("../lib/replay.mjs"),
