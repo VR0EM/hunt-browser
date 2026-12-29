@@ -19,7 +19,7 @@ const paint = (hex, s) => {
 const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s),
   bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const print = (...a) => console.log(...a);
-const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin", "session"]),
+const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin", "session", "for"]),
   SWITCH = new Set(["anon", "auth", "full", "go", "help", "reload", "write", "yes"]),
   LIST = new Set(["domains", "exclude"]);
 function parse(argv, any) {
@@ -47,6 +47,21 @@ const headers = (arr) =>
       return i > 0 ? [h.slice(0, i).trim(), h.slice(i + 1).trim()] : S.fail(`Write --header "Name: value"`);
     }),
   );
+/** What to send along: the text itself, or @file. */
+const data = (s) => {
+  if (!s?.startsWith("@")) return s;
+  try {
+    return fs.readFileSync(s.slice(1), "utf8");
+  } catch (e) {
+    S.fail(`Cannot read ${s.slice(1)}: ${e.message}`);
+  }
+};
+/** The headers from the command line. Data is JSON, unless you say otherwise. */
+const headersFor = (f) => {
+  const h = headers(f.header);
+  if (f.data && !Object.keys(h).some((k) => /^content-type$/i.test(k))) h["Content-Type"] = "application/json";
+  return h;
+};
 /** "acme" = all accounts of acme, "acme/a" = one account. */
 const resolve = (ref) =>
   ref?.includes("/")
@@ -59,7 +74,7 @@ const each = async (refs, f) => {
 
 function show(r, full) {
   if (r.error) return print(`  ${r.error}`);
-  print(dim(`  ${r.method} ${S.redact(r.asked)}`));
+  print(dim(`  ${r.method} ${S.redact(r.asked)}${r.op ? `  (${r.op.replace(/[^\w.+-]/g, "")})` : ""}`));
   print(
     `  ${bold(r.status)}  ${r.type || "no type"}  ${r.length} chars  ${r.ms} ms${r.auth?.length ? `  with ${r.auth.join(", ")}` : ""}${r.redirected ? `  ended at ${S.redact(r.url)}` : ""}`,
   );
@@ -92,13 +107,16 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb cdp acme/a                       address for another CDP tool; it only sees this account
   hb net acme/a [seconds]             follow API requests (--reload reloads the app)
   hb as acme/b GET /api/x             one request as that account      (--auth --write --data --header --anon --full)
-  hb diff acme a b GET /api/x         same request as a, b, ...        (--auth --anon --header --full)
-  hb run acme sweep a b               every GET request of a's app as b (--auth --anon --max 40)
+  hb diff acme a b GET /api/x         same request as a, b, ...        (--auth --anon --data --header --full)
+  hb run acme sweep a b               what a's app asks when it loads, repeated as b (--auth --anon --max 40)
+  hb run acme record a b              click through a's app; then all of that repeated as b (Enter or --for 60 ends the recording)
+                                      both repeat only what reads: GET, and GraphQL queries
                                       (--session /api/me: an address that shows who is logged in)
   hb run acme <script> a b            your own script from scripts/
   hb experiment file.mjs              show the plan of an experiment   (--go runs it, --out <dir> for the report)
   hb version
 
+  --data takes the text itself, or @file.
   --auth adds the login headers the app itself uses; it needs an open tab of the app. Requests outside the scope are refused.`;
 
 /** Only say that Brave is closed when it is. */
@@ -235,9 +253,14 @@ const commands = {
     if (!url) [method, url] = ["GET", method || S.fail("Which address? For example: hb as acme/a GET /api/me")];
     const { send } = await import("./lib/request.mjs");
     const a = S.account(ref);
-    const h = headers(f.header);
-    if (f.data && !Object.keys(h).some((k) => /^content-type$/i.test(k))) h["Content-Type"] = "application/json";
-    const r = await send(a, url, { method, body: f.data, headers: h, auth: f.auth, anon: f.anon, write: f.write });
+    const r = await send(a, url, {
+      method,
+      body: data(f.data),
+      headers: headersFor(f),
+      auth: f.auth,
+      anon: f.anon,
+      write: f.write,
+    });
     print(`${paint(f.anon ? "#555555" : a.color, ` ${r.who} `)}`);
     show(r, f.full);
     if (f.auth && !f.anon && !r.auth.length) print(dim("No login headers found: is a tab of the app open in this account?"));
@@ -248,7 +271,7 @@ const commands = {
     const url = rest.pop();
     const method = /^([A-Z]+|get|head|options)$/.test(rest.at(-1) || "") ? rest.pop().toUpperCase() : "GET";
     const accts = rest.map((l) => S.account(`${name}/${l}`));
-    const out = await compare(accts, url, { method, anon: f.anon, auth: f.auth, headers: headers(f.header) });
+    const out = await compare(accts, url, { method, body: data(f.data), anon: f.anon, auth: f.auth, headers: headersFor(f) });
     out.forEach((r, i) => {
       print(
         `\n${paint(r.anon ? "#555555" : accts[i].color, ` ${r.who} `)} ${i ? bold(`${sign(r.verdict)} ${r.verdict.text}`.trim()) : "owner"}`,

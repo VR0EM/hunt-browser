@@ -17,11 +17,13 @@ export const app = await start(),
   port = new URL(app.url).port,
   url = `http://fake.test:${port}`;
 export const acct = (l) => S.account(`fake/${l}`);
-export const hb = (...a) =>
+export const hb = (...a) => hbLive(() => {}, ...a);
+/** The same, and `onText` hears what it says while it is running. */
+export const hbLive = (onText, ...a) =>
   new Promise((r) => {
     const p = spawn(process.execPath, [path.join(import.meta.dirname, "../hb.mjs"), ...a], { env: process.env });
     let out = "";
-    p.stdout.on("data", (d) => (out += d));
+    p.stdout.on("data", (d) => onText((out += d)));
     p.stderr.on("data", (d) => (out += d));
     p.on("close", (code) => r({ code, out }));
   });

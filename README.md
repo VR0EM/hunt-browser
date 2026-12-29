@@ -36,8 +36,8 @@ such as a password manager, and they work in every account.
 
 > [!IMPORTANT]
 > **Only test what you are allowed to test.** Use it on programs that invite you to, within their scope and rules, with accounts you
-> own. If a program forbids automation or AI, that also counts for `sweep`, `experiment` and an agent that uses `hb pw`. Check every
-> lead by hand before you report it.
+> own. If a program forbids automation or AI, that also counts for `sweep`, `record`, `experiment` and an agent that uses `hb pw`.
+> Check every lead by hand before you report it.
 
 ## Install
 
@@ -75,10 +75,11 @@ Click account a in the sidebar, sign up or log in, and click **Done logging in**
 hb pw acme/a snapshot                  # drive the tab with any Playwright CLI command
 hb net acme/a --reload                 # see which API requests the app makes
 hb diff acme a b GET /api/items/1 --anon --auth
-hb run acme sweep a b --auth           # repeat every GET request of A's app as B
+hb run acme sweep a b --auth           # repeat what A's app asks when it loads, as B
+hb run acme record a b --auth          # click through A's app yourself, then repeat all of that as B
 ```
 
-`diff` and `sweep` compare what is in the answers, so a missing field or another order does not hide a leak:
+`diff`, `sweep` and `record` compare what is in the answers, so a missing field or another order does not hide a leak:
 
 | Sign | Meaning |
 |---|---|
@@ -86,8 +87,15 @@ hb run acme sweep a b --auth           # repeat every GET request of A's app as 
 | `?` | B gets a part of it, or something that looks like it. Compare by hand |
 | `=` | Without a login you get it too (with `--anon`): meant for everyone, or open by mistake |
 
-`sweep` first checks that everyone is logged in, and again at the end: without that, "refused" proves nothing. It finds a request for
-that itself, or uses the one you give with `--session /api/me`. It only repeats GET requests, and lists what it left out.
+`sweep` only knows what the app asks when it loads. With `record` you decide what gets tested: open an order, a team, a setting, and
+press Enter when you are done. An agent can do the clicking too: `--for 60` records for a minute.
+
+Both first check that everyone is logged in, and again at the end: without that, "refused" proves nothing. They find a request for that
+themselves, or use the one you give with `--session /api/me`.
+
+They only repeat what reads: GET requests and GraphQL queries. A GraphQL mutation is never repeated, and neither is a request that came
+without its text (a stored query), because `hb` cannot see what that does. You get a list of what was left out. For a GraphQL query that
+gives a `!` or `?` you also get the command to repeat it by hand; the question itself is kept in `~/.hunt-browser/requests`.
 
 Each of them is a lead, not a finding: check by hand that the data really belongs to A alone. No sign is no proof that all is well
 either. `hb help` lists everything.

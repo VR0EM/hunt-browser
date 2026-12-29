@@ -1,6 +1,7 @@
 // Fake app for the tests and the demo: alice (1), bob (2) and carol (3).
 // invoices leaks, notes is closed, bearer wants a token from the page's memory, /away redirects to another host.
 // Project 1 belongs to alice and has streams. With leaky = true an open stream survives losing access: the bug to find.
+// /api/graphql: project leaks, note is closed, and SaveNote is a mutation (counted in `saved`).
 // `seen` records what the server really gets.
 import http from "node:http";
 import { randomUUID } from "node:crypto";
@@ -13,6 +14,9 @@ const STYLE = `<style>:root{color-scheme:light dark}body{margin:0;font:16px/1.5 
 header{padding:16px 32px;font-weight:600;background:light-dark(#fff,#22252b);border-bottom:1px solid light-dark(#e2e5ea,#33373f)}main{max-width:640px;padding:40px 32px}
 h1{margin:0;font-size:28px}p{margin:8px 0 24px;color:light-dark(#5a6270,#a5acb8)}button{padding:9px 16px;border:0;border-radius:6px;font:inherit;background:light-dark(#23314f,#dfe6f5);color:light-dark(#fff,#1a2540)}</style>`;
 
+/** What the button does: two GraphQL queries and a mutation. */
+const WORK = `function work(){for(const [operationName,query] of [["GetProject","query GetProject($id: ID!) { project(id: $id) { __typename id owner } }"],["GetNote","query GetNote($id: ID!) { note(id: $id) { __typename id owner } }"],["SaveNote","mutation SaveNote($id: ID!) { saveNote(id: $id) { ok } }"]])fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operationName,query,variables:{id:ID}})})}`;
+
 export async function start({ port = 0, leaky = true } = {}) {
   const users = { alice: 1, bob: 2, carol: 3 },
     byLetter = { a: "alice", b: "bob", c: "carol" };
@@ -21,7 +25,7 @@ export async function start({ port = 0, leaky = true } = {}) {
     outside = [],
     streams = new Set();
   const project = { text: "start", members: new Set(["alice", "bob", "carol"]) };
-  const app = { leaky, project, seen, outside, sess, dropOnWrite: false };
+  const app = { leaky, project, seen, outside, sess, saved: 0, dropOnWrite: false };
   const other = http.createServer((q, r) => {
     outside.push(q.url);
     r.setHeader("access-control-allow-origin", "*");
@@ -103,6 +107,20 @@ export async function start({ port = 0, leaky = true } = {}) {
     if (u.pathname === "/api/soft") return j(200, project.members.has(me) ? { owner: "alice" } : { errors: ["no access"] });
     if (u.pathname === "/api/always") return j(200, { ok: true });
     if (u.pathname === "/api/secret") return j(200, { access_token: "supersecret-1234567890", name: me }); // fake value, pragma: allowlist secret
+    if (u.pathname === "/api/graphql" && q.method === "POST") {
+      let b = "";
+      for await (const d of q) b += d;
+      const { query, variables } = JSON.parse(b),
+        own = Object.keys(users).find((k) => users[k] === variables?.id),
+        no = (message, data = null) => j(200, { data, errors: [{ message }] });
+      if (!query) return no("PersistedQueryNotFound");
+      if (!me) return no("log in first");
+      if (/^mutation/.test(query)) return j(200, { data: { saveNote: { ok: !!++app.saved } } });
+      if (/note\(/.test(query) && own !== me) return no("not yours", { note: null });
+      return j(200, {
+        data: { [/note\(/.test(query) ? "note" : "project"]: { __typename: "Thing", id: variables.id, owner: own } },
+      });
+    }
     const m = u.pathname.match(/^\/api\/(invoices|notes|bearer)\/(\d+)$/);
     if (m) {
       const own = Object.keys(users).find((k) => users[k] === +m[2]);
@@ -157,7 +175,7 @@ export async function start({ port = 0, leaky = true } = {}) {
         ws: `new WebSocket(location.origin.replace("http","ws")+"/socket").onmessage=()=>{}`,
       }[via];
     r.end(
-      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked'">${me ? "Open project" : "Log in"}</button></main><script>${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
+      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked';work()">${me ? "Open project" : "Log in"}</button></main><script>${WORK.replace("ID", users[me] || 0)}${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
     );
   });
   const wss = new WebSocketServer({ noServer: true });

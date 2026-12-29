@@ -46,7 +46,9 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `lib/client.mjs` | how `hb` and scripts talk to that service |
 | `lib/cdp.mjs` | the connection to the browser |
 | `lib/request.mjs`, `lib/verdict.mjs` | requests as an account, comparing the answers |
+| `lib/graphql.mjs` | which GraphQL requests only read |
 | `lib/session.mjs` | is everyone logged in? |
+| `lib/replay.mjs` | repeating what the app asked as the others, for `sweep` and `record` |
 | `lib/worker.mjs`, `lib/watcher.mjs`, `lib/stream.mjs` | tabs for our own requests, following the app, live streams |
 | `lib/playwright.mjs` | the Playwright CLI, per account |
 | `lib/experiment.mjs`, `lib/report.mjs` | experiments and their report |
@@ -54,4 +56,5 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `ext/` | the sidebar |
 
 Your data lives in `~/.hunt-browser`: the browser profile with the logins, the account list, a log of requests without bodies,
-the reports of experiments, and the session cookies of accounts that were not opened since Brave was closed.
+the reports of experiments, the GraphQL queries that `sweep` or `record` pointed out, and the session cookies of accounts that were not
+opened since Brave was closed.
