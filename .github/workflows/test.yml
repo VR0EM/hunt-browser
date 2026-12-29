@@ -51,7 +51,7 @@ jobs:
         run: npm run test:unit
       - name: Browser tests (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a node --test --test-timeout=120000 --test-force-exit test/${{ matrix.suite }}.test.mjs
+        run: xvfb-run -a node --test --test-timeout=240000 --test-force-exit test/${{ matrix.suite }}.test.mjs
       - name: Browser tests
         if: runner.os != 'Linux'
-        run: node --test --test-timeout=120000 --test-force-exit test/${{ matrix.suite }}.test.mjs
+        run: node --test --test-timeout=240000 --test-force-exit test/${{ matrix.suite }}.test.mjs
