@@ -223,9 +223,10 @@ test("gate: a settings page, an extension or a file in a tab: every tool is cut 
     ]) {
       const c = await R.connect(acct("a")),
         got = [];
+      let targetId;
       try {
-        const { targetId } = await c.send("Target.createTarget", { url: `${url}/?first` }),
-          s = (await c.send("Target.attachToTarget", { targetId, flatten: true })).sessionId,
+        ({ targetId } = await c.send("Target.createTarget", { url: `${url}/?first` }));
+        const s = (await c.send("Target.attachToTarget", { targetId, flatten: true })).sessionId,
           human = (await h.send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
         await c.send("Page.enable", {}, s);
         await c.send("Runtime.enable", {}, s);
@@ -270,8 +271,13 @@ test("gate: a settings page, an extension or a file in a tab: every tool is cut 
 
         // Back on a normal page the tab is part of the account again, but its history does not lead to the other page.
         await h.send("Page.navigate", { url: `${url}/?second` }, human);
-        await sleep(500);
-        const again = (await c.send("Target.attachToTarget", { targetId, flatten: true })).sessionId,
+        for (let i = 0; i < 100 && !(await where(targetId))?.includes("second"); i++) await sleep(50);
+        // Brave shows the page now, so the tab must be back soon: well before the 3 seconds for a page that never opened.
+        const shown = Date.now(),
+          attach = () => c.send("Target.attachToTarget", { targetId, flatten: true });
+        let back;
+        while (!(back = await attach().catch(() => null)) && Date.now() - shown < 1000) await sleep(50);
+        const again = (back || (await attach())).sessionId,
           { entries, currentIndex } = await c.send("Page.getNavigationHistory", {}, again),
           all = (await h.send("Page.getNavigationHistory", {}, human)).entries,
           hidden = all.find((e) => !/^(http|about)/.test(e.url));
@@ -282,8 +288,8 @@ test("gate: a settings page, an extension or a file in a tab: every tool is cut 
         await c.send("Page.navigateToHistoryEntry", { entryId: entries.find((e) => e.url.includes("first")).id }, again);
         await sleep(300);
         assert.match(await where(targetId), /first/);
-        await h.send("Target.closeTarget", { targetId });
       } finally {
+        if (targetId) await h.send("Target.closeTarget", { targetId }).catch(() => {}); // else the next tests count a tab too many
         c.close();
       }
     }
