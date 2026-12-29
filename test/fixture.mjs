@@ -15,7 +15,7 @@ header{padding:16px 32px;font-weight:600;background:light-dark(#fff,#22252b);bor
 h1{margin:0;font-size:28px}p{margin:8px 0 24px;color:light-dark(#5a6270,#a5acb8)}button{padding:9px 16px;border:0;border-radius:6px;font:inherit;background:light-dark(#23314f,#dfe6f5);color:light-dark(#fff,#1a2540)}</style>`;
 
 /** What the button does: two GraphQL queries and a mutation. */
-const WORK = `function work(){for(const [operationName,query] of [["GetProject","query GetProject($id: ID!) { project(id: $id) { __typename id owner } }"],["GetNote","query GetNote($id: ID!) { note(id: $id) { __typename id owner } }"],["SaveNote","mutation SaveNote($id: ID!) { saveNote(id: $id) { ok } }"]])fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operationName,query,variables:{id:ID}})})}`;
+const WORK = `function work(){for(const [operationName,query] of [["GetProject","query GetProject($id: ID!) { project(id: $id) { __typename id owner } }"],["GetNote","query GetNote($id: ID!) { note(id: $id) { __typename id owner } }"],["SaveNote","mutation SaveNote($id: ID!) { saveNote(id: $id) { ok } }"]])fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operationName,query,variables:{id:MY_NUMBER}})})}`;
 
 export async function start({ port = 0, leaky = true } = {}) {
   const users = { alice: 1, bob: 2, carol: 3 },
@@ -175,7 +175,7 @@ export async function start({ port = 0, leaky = true } = {}) {
         ws: `new WebSocket(location.origin.replace("http","ws")+"/socket").onmessage=()=>{}`,
       }[via];
     r.end(
-      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked';work()">${me ? "Open project" : "Log in"}</button></main><script>${WORK.replace("ID", users[me] || 0)}${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
+      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked';work()">${me ? "Open project" : "Log in"}</button></main><script>${WORK.replace("MY_NUMBER", users[me] || 0)}${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
     );
   });
   const wss = new WebSocketServer({ noServer: true });
