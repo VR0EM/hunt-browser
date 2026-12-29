@@ -38,6 +38,7 @@ function parse(argv, any) {
   }
   return { pos, flags };
 }
+const OPEN = "= Without a login you get this too. It is meant for everyone, or open to everyone by mistake.";
 const list = (s) => (s ? s.split(",") : undefined);
 const headers = (arr) =>
   Object.fromEntries(
@@ -242,17 +243,18 @@ const commands = {
     if (r.error) process.exitCode = 1;
   },
   async diff({ pos: [name, ...rest], flags: f }) {
-    const { compare } = await import("./lib/request.mjs");
+    const { compare, sign } = await import("./lib/index.mjs");
     const url = rest.pop();
     const method = /^([A-Z]+|get|head|options)$/.test(rest.at(-1) || "") ? rest.pop().toUpperCase() : "GET";
     const accts = rest.map((l) => S.account(`${name}/${l}`));
     const out = await compare(accts, url, { method, anon: f.anon, auth: f.auth, headers: headers(f.header) });
     out.forEach((r, i) => {
       print(
-        `\n${paint(r.anon ? "#555555" : accts[i].color, ` ${r.who} `)} ${i ? bold((r.verdict.leak ? "! " : "") + r.verdict.text) : "owner"}`,
+        `\n${paint(r.anon ? "#555555" : accts[i].color, ` ${r.who} `)} ${i ? bold(`${sign(r.verdict)} ${r.verdict.text}`.trim()) : "owner"}`,
       );
       show(r, f.full);
     });
+    if (out.some((r) => r.verdict?.open)) print(`\n${OPEN}`);
   },
   async experiment({ pos: [file], flags: f }) {
     const { command } = await import("./lib/experiment.mjs");

@@ -78,8 +78,16 @@ hb diff acme a b GET /api/items/1 --anon --auth
 hb run acme sweep a b --auth           # repeat every GET request of A's app as B
 ```
 
-`hb help` lists everything. "B gets exactly the same as A" is a lead, not a finding: check by hand that the
-data really belongs to A alone and is not meant for everyone.
+`diff` and `sweep` compare what is in the answers, so a missing field or another order does not hide a leak:
+
+| Sign | Meaning |
+|---|---|
+| `!` | B gets A's data |
+| `?` | B gets a part of it, or something that looks like it. Compare by hand |
+| `=` | Without a login you get it too (with `--anon`): meant for everyone, or open by mistake |
+
+Each of them is a lead, not a finding: check by hand that the data really belongs to A alone. No sign is no proof that all is well
+either. `hb help` lists everything.
 
 ## Experiments
 
@@ -105,7 +113,7 @@ Try it without touching anyone's server: `npm run demo` starts a fake app with a
 ## Your own scripts
 
 Put `scripts/<name>.mjs` next to `sweep.mjs` with
-`export default async ({ program, accounts, flags, send, compare, Watcher, connect, print, redact }) => {}` and run it with
+`export default async ({ program, accounts, flags, send, compare, sign, Watcher, connect, print, redact }) => {}` and run it with
 `hb run <program> <name> a b`. `lib/index.mjs` lists everything it gets. From a program of your own:
 `import { account, send } from "hunt-browser"`, then `await send(account("acme/a"), "/api/me")`.
 

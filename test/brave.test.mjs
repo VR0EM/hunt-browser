@@ -383,7 +383,7 @@ test("sweep and net find the app's requests", async () => {
   assert.ok(!n.includes("tok-"));
   const s = (await hb("run", "fake", "sweep", "a", "b", "--auth")).out;
   assert.match(s, /! \/api\/invoices\/1/, s);
-  assert.match(s, /\n1 to look at/);
+  assert.match(s, /\n! 1 with data of a/);
 });
 test("Playwright only drives the right account", async () => {
   const s = await hb("pw", "fake/b", "snapshot");

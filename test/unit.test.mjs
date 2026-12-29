@@ -228,6 +228,65 @@ test("verdict: the owner's data with another time or request number is still a l
   assert.equal(judge(r("a", invoice), r("b", { id: 8, owner: "bob", total: 5, at: 2 })).leak, false);
   assert.equal(judge(r("a", { id: 1, name: "alice", plan: "free" }), r("b", { id: 2, name: "bob", plan: "free" })).leak, false);
 });
+const answer = (who, o, more) => {
+  const body = JSON.stringify(o);
+  return { who, status: 200, type: "application/json", hash: body, length: body.length, body, ...more };
+};
+test("verdict: a missing field, an extra field or another order does not hide the owner's data", async () => {
+  const { judge, sign } = await import("../lib/verdict.mjs"),
+    is = (a, b) => sign(judge(answer("a", a), answer("b", b)));
+  const A = { id: 1, name: "Secret", email: "a@x.test", iban: "NL01", total: 55 },
+    B = { id: 9, name: "Own", email: "b@x.test", iban: "NL02", total: 1 },
+    less = { id: 1, name: "Secret", email: "a@x.test", iban: "NL01" };
+  assert.equal(is(A, less), "!");
+  assert.equal(is(A, { ...A, role: "viewer" }), "!");
+  assert.equal(is(A, { ...A, total: null }), "!");
+  assert.equal(is(A, { invoice: A }), "!", "in another wrapper");
+  assert.equal(is([A, B], [B, A]), "!");
+  assert.equal(is({ items: [A] }, { items: [B, A] }), "!");
+  assert.equal(is({ me: { id: 1 }, items: [A] }, { me: { id: 2 }, items: [A] }), "!");
+  assert.match(judge(answer("a", [A, { ...A, id: 2 }]), answer("b", [A])).text, /1 of the 2 items/);
+  // Not sure: a small part, or nothing to recognize the object by.
+  assert.equal(is(A, { id: 1, name: "Secret" }), "?");
+  assert.equal(is({ email: "a@x.test", ts: 1 }, { email: "a@x.test", ts: 2 }), "?");
+  assert.equal(is({ id: 1, team: { id: 5, mail: "t@x.test" } }, { id: 2, team: { id: 5, mail: "t@x.test" } }), "?");
+});
+test("verdict: someone's own data and empty answers are no leak", async () => {
+  const { judge, sign } = await import("../lib/verdict.mjs"),
+    is = (a, b) => sign(judge(answer("a", a), answer("b", b)));
+  const own = (id, name) => ({ id, name, plan: "free", lang: "en", country: "NL" });
+  assert.equal(is(own(1, "Alice"), own(2, "Bob")), " ");
+  assert.equal(is({ id: 1, plan: { id: 3, name: "Free" } }, { id: 2, plan: { id: 3, name: "Free" } }), " ");
+  assert.equal(is({ items: [own(1, "Alice")], page: 1, per_page: 20 }, { items: [], page: 1, per_page: 20 }), " ");
+  assert.equal(is({ status: "success", data: own(1, "Alice") }, { status: "success", data: null }), " ");
+  assert.equal(judge(answer("a", []), answer("b", [])).code, "empty");
+  const board = (visits) => ({ visits, plan: "free", currency: "EUR", locale: "nl-NL", timezone: "Europe/Amsterdam" });
+  assert.equal(is(board(14), board(3)), " ", "the same default settings");
+  assert.equal(is({ ...board(14), phone: "+31600000001" }, { ...board(3), phone: "+31600000001" }), "?");
+});
+test("verdict: GraphQL refuses with status 200", async () => {
+  const { judge } = await import("../lib/verdict.mjs"),
+    denied = { data: { invoice: null }, errors: [{ message: "denied" }] },
+    good = { data: { invoice: { id: 7, owner: "alice" } } };
+  assert.equal(judge(answer("a", denied), answer("b", denied)).code, "no-baseline");
+  assert.equal(judge(answer("a", good), answer("b", denied)).code, "refused");
+  assert.equal(judge(answer("a", good), answer("b", { ...good, errors: [{ message: "one field failed" }] })).leak, true);
+});
+test("verdict: = only when someone without a login gets the same", async () => {
+  const { judgeAll, sign } = await import("../lib/verdict.mjs"),
+    A = { id: 7, owner: "alice", total: 120, note: "x" },
+    part = { id: 7, owner: "alice", total: 120 },
+    signs = (b, anon) => judgeAll([answer("a", A), answer("b", b), answer("anonymous", anon, { anon: true })]).map(sign);
+  assert.deepEqual(signs(A, A), ["=", "="]);
+  assert.deepEqual(signs(part, part), ["=", "="]);
+  assert.deepEqual(signs(A, part), ["!", "="], "b gets more than a visitor");
+  assert.deepEqual(signs(A, { error: "login" }), ["!", " "]);
+  // Something that changes with every answer.
+  assert.deepEqual(signs({ ...A, note: "y" }, { ...A, note: "z" }), ["=", "="]);
+  assert.deepEqual(signs({ ...A, note: "y" }, part), ["!", "="], "a visitor does not get that field");
+  assert.deepEqual(signs({ ...A, note: "y" }, { ...A, note: null }), ["!", "="]);
+  assert.deepEqual(signs({ ...A, note: "y" }, { ...part, total: 0, note: "z" }), ["!", "?"], "a visitor gets another total");
+});
 test("hb: unknown options are refused, lists add up", async () => {
   const { spawnSync } = await import("node:child_process"),
     hb = (...a) =>
