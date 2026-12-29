@@ -158,9 +158,13 @@ test("gate: no way out through files, settings, extensions, the debugging port o
       { key: "Insert", modifiers: 8 },
     ])
       await assert.rejects(c.send("Input.dispatchKeyEvent", { type: "keyDown", ...k }, s), /clipboard/);
-    await c.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyV", key: "v", text: "v" }, s);
-    for (let i = 0; i < 40 && !(await js("document.querySelector('textarea').value")); i++) await sleep(50);
-    assert.equal(await js("document.querySelector('textarea').value"), "v");
+    // Ordinary typing does work. In a tab in the background Brave sometimes loses a key on macOS, so we may press it again.
+    const typed = () => js("document.querySelector('textarea').value");
+    for (let i = 0; i < 40 && !(await typed()); i++) {
+      if (i % 10 === 0) await c.send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyV", key: "v", text: "v" }, s);
+      await sleep(50);
+    }
+    assert.match(await typed(), /^v+$/);
 
     const cookie = { name: "account", value: "fake/b", secure: true };
     for (const x of [
@@ -215,7 +219,7 @@ test("gate: a settings page, an extension or a file in a tab: every tool is cut 
     for (const inside of [
       `file://${file.replaceAll("\\", "/").replace(/^([A-Z]:)/, "/$1")}`,
       `chrome-extension://${B.EXT_ID}/side.html`,
-      "brave://version/",
+      ...Array(4).fill("brave://version/"), // more than once: on a slow computer an answer could still slip through
     ]) {
       const c = await R.connect(acct("a")),
         got = [];

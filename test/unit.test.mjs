@@ -425,6 +425,98 @@ test("gate: a tool cannot choose where downloads go: Brave never hears about it"
     brave.close();
   }
 });
+test("gate: a tab that goes to a settings page: nothing of that page comes back, also when an answer is already on its way", async () => {
+  const { EventEmitter } = await import("node:events"),
+    { WebSocketServer } = await import("ws"),
+    { gate } = await import("../lib/gate.mjs"),
+    pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  // "engine": the other connection noticed it. "gate": it is behind, and only this connection can know.
+  for (const first of ["engine", "gate"]) {
+    const brave = new WebSocketServer({ port: 0, host: "127.0.0.1" }),
+      asked = [],
+      got = [],
+      left = [];
+    let up, leave;
+    const event = (method, params) => up.send(JSON.stringify({ method, params, sessionId: "s" })),
+      until = async (ok) => {
+        for (let i = 0; i < 100 && !ok(); i++) await pause(10);
+        assert.ok(ok(), `${first}: ${JSON.stringify(got)}`);
+      };
+    await new Promise((r) => brave.once("listening", r));
+    brave.on("connection", (w) => {
+      up = w;
+      w.on("message", (d) => {
+        const m = JSON.parse(d);
+        asked.push(m);
+        if (m.method !== "Runtime.evaluate")
+          // that one answers when we say so
+          w.send(
+            JSON.stringify({
+              id: m.id,
+              sessionId: m.sessionId,
+              result: m.method === "Target.attachToTarget" ? { sessionId: "s" } : {},
+            }),
+          );
+      });
+    });
+    const client = Object.assign(new EventEmitter(), { readyState: 1, close() {}, send: (d) => got.push(JSON.parse(d)) }),
+      say = (id, method, params = {}, sessionId = "s") =>
+        client.emit("message", JSON.stringify({ id, method, params, sessionId })),
+      evaluated = () => asked.filter((m) => m.method === "Runtime.evaluate");
+    gate(
+      client,
+      {
+        wsUrl: `ws://127.0.0.1:${brave.address().port}`,
+        onLeave: (f) => ((leave = f), () => {}),
+        leaving: (id) => left.push(id),
+        refOf: async () => "a/b",
+      },
+      "a/b",
+      () => {},
+    );
+    try {
+      say(1, "Target.attachToTarget", { targetId: "t", flatten: true }, null);
+      await until(() => got.some((m) => m.id === 1));
+      // A tool that did not ask for page events does not get them.
+      event("Page.frameStartedNavigating", { frameId: "t", url: "https://app.test/" });
+      // A normal page, and a frame in it, change nothing.
+      event("Page.frameStartedNavigating", { frameId: "f", url: "chrome://version/" });
+      say(2, "Runtime.evaluate", { expression: "location.href" });
+      await until(() => evaluated().length === 1);
+      up.send(JSON.stringify({ id: evaluated()[0].id, sessionId: "s", result: { result: { value: "https://app.test/" } } }));
+      await until(() => got.some((m) => m.id === 2));
+      assert.equal(got.find((m) => m.id === 2).result.result.value, "https://app.test/");
+      assert.ok(!got.some((m) => /^Page/.test(m.method)), "no page events");
+      say(3, "Page.enable");
+      await until(() => got.some((m) => m.id === 3));
+      event("Page.loadEventFired", { timestamp: 1 });
+      await until(() => got.some((m) => m.method === "Page.loadEventFired"));
+      say(4, "Page.disable");
+      await until(() => got.some((m) => m.id === 4));
+
+      say(5, "Runtime.evaluate", { expression: "location.href" });
+      await until(() => evaluated().length === 2);
+      if (first === "engine") leave("t");
+      else event("Page.frameStartedNavigating", { frameId: "t", url: "chrome://version/" });
+      up.send(JSON.stringify({ id: evaluated()[1].id, sessionId: "s", result: { result: { value: "chrome://version/" } } }));
+      event("Runtime.consoleAPICalled", { args: [{ value: "chrome://version/" }] });
+      await until(() => got.some((m) => m.id === 5));
+      await pause(50);
+      assert.ok(!JSON.stringify(got).includes("chrome:"), `${first}: ${JSON.stringify(got)}`);
+      assert.match(got.find((m) => m.id === 5).error.message, /does not belong/);
+      assert.ok(got.some((m) => m.method === "Target.detachedFromTarget"));
+      assert.deepEqual(left, first === "gate" ? ["t"] : [], "everyone else is cut off too");
+      say(6, "Runtime.evaluate", { expression: "1" });
+      await until(() => got.some((m) => m.id === 6));
+      assert.match(got.find((m) => m.id === 6).error.message, /does not belong/);
+      assert.equal(evaluated().length, 2);
+    } finally {
+      client.emit("close");
+      for (const w of brave.clients) w.terminate();
+      brave.close();
+    }
+  }
+});
 test("your own program can load an account and use it", async () => {
   const lib = await import("hunt-browser");
   S.create("own", ["a"], { url: "https://own.test", domains: ["own.test"] });

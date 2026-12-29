@@ -8,7 +8,8 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   open them again; no command or script can. A pause always wins, also when the browser is still starting or connecting.
 - **One account per connection.** A tool that connects through `hb cdp` or `hb pw` sees that account's tabs and nothing else: no other
   accounts, extensions, password manager, browser settings or files. Only commands on a fixed list get through. A tab that goes to a
-  settings page, an extension or a file is taken away from the tool before that page opens, and scripts it left waiting do not run there.
+  settings page, an extension or a file is taken away from the tool before that page opens. Scripts it left waiting do not run there, and
+  answers that were still on their way are thrown away.
   Uploads can only come from `~/.hunt-browser/uploads`, and pasting from your clipboard with the keyboard is refused.
 - **No marker, no action.** When a tool connects to a tab, hunt-browser reads in the tab itself which account it belongs to. The marker is
   signed, so one account cannot pretend to be another.
@@ -43,6 +44,7 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 - **Redaction is a safety net,** not a guarantee. Read a report before you send it.
 - **Brave updates.** Adding a container uses the handler behind Brave's own settings page. If an update breaks that, `hb` says so and you
   can add the container by hand in `brave://settings/braveContent`.
+- **A command sent at the very moment you open a settings page** in a tab of the account may still run there. The tool gets no answer.
 - **Streams inside iframes and workers** are not seen by `visit`.
 - `hb rm` deletes a login for good.
 
