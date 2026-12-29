@@ -403,9 +403,14 @@ test("sweep: without a login nothing is compared, and a login that ends is notic
     const s = await hb("run", "fake", "sweep", "a", "b", "--session", "/api/me");
     assert.equal(s.code, 2, s.out);
     assert.match(s.out, /NOT RELIABLE: b lost the login/);
+    const o = await hb("run", "fake", "sweep", "a", "b", "--session", "https://elsewhere.test/me");
+    assert.equal(o.code, 1, o.out);
+    assert.match(o.out, /Not sent: /);
   } finally {
     app.onSeen = null;
     Object.assign(app.sess, kept);
+    await evalIn("b", "location.reload()"); // the check reloaded it while b was logged out
+    for (let i = 0; i < 50 && (await evalIn("b", H1).catch(() => "")) !== "Hello bob"; i++) await sleep(100);
   }
 });
 test("Playwright only drives the right account", async () => {

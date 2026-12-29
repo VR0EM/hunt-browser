@@ -11,7 +11,7 @@ export default async function (api) {
 }
 const and = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0]);
 
-async function sweep({ program, accounts, flags, checkLogins, compare, sign, watchers, print, redact }) {
+async function sweep({ program, accounts, flags, checkLogins, compare, sign, target, watchers, print, redact }) {
   if (accounts.length < 2) throw new Error("Pick at least two: an owner and someone to compare with");
   const w = watchers[accounts[0].ref];
   await w.reload();
@@ -27,7 +27,7 @@ async function sweep({ program, accounts, flags, checkLogins, compare, sign, wat
     return notTested();
   }
 
-  const session = flags.session && new URL(flags.session.replace(/^GET /i, ""), program.url || undefined).href;
+  const session = flags.session && target(program, flags.session.replace(/^GET /i, ""));
   const logins = await checkLogins(accounts, { urls: list, watchers, auth, session });
   if (logins.missing.length) {
     const who = and(logins.missing.map((a) => a.label)),

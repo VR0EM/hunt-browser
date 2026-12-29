@@ -271,10 +271,10 @@ const commands = {
     const m = await import(pathToFileURL(path.join(dir, `${script}.mjs`)).href);
     const api = await import("./lib/index.mjs");
     await m.default({
+      ...api, // first: it has a function program() too, and a script gets the program itself
       program: S.program(name),
       accounts: labels.map((l) => S.account(`${name}/${l}`)),
       flags,
-      ...api,
       redact: S.redact,
       print,
     });
