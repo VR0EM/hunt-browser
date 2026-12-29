@@ -15,6 +15,7 @@ export default async function (api) {
     print(
       `\nRecording ${owner}. Click through the app in that account${flags.for ? "" : ", and press Enter when you are done"}.`,
     );
+    print("A line with - in front may change something, so that is not repeated.");
     const seen = await recorded(watchers[accounts[0].ref], seconds, api);
     if (!seen.length) return print(`Nothing was recorded. Is a tab of the app open in ${owner}?`);
     print("\nRecording done. Now the same as the others:");
