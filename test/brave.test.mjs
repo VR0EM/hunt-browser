@@ -403,11 +403,11 @@ test("record: what you click is repeated as the others, GraphQL queries too, but
   let clicked;
   const r = await hbLive(
     (out) => {
-      if (/Recording a\./.test(out)) clicked ??= evalIn("a", "document.querySelector('button').click()");
+      if (/Recording a\./.test(out)) clicked ??= evalIn("a", "document.querySelector('button').click();document.title");
     },
     ...["run", "fake", "record", "a", "b", "--for", "4", "--anon"],
   );
-  await clicked;
+  assert.equal(await clicked, "clicked");
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /\n {2}POST {3}\/api\/graphql {2}GetProject \{"id":1\}\n/, r.out);
   assert.match(r.out, /\n- POST {3}\/api\/graphql {2}SaveNote/);

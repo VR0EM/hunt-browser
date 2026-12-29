@@ -30,7 +30,9 @@ export const hbLive = (onText, ...a) =>
 export async function evalIn(l, expression) {
   const c = await R.connect(acct(l));
   try {
-    const t = (await c.send("Target.getTargets")).targetInfos.find((x) => x.url.includes("fake.test"));
+    const t = (await c.send("Target.getTargets")).targetInfos.find(
+      (x) => x.url.includes("fake.test") && !x.url.includes("/.hb-"), // not the tab a running command sends its requests from
+    );
     const { sessionId } = await c.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
     return (await c.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
   } finally {
