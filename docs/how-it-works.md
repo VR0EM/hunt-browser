@@ -46,6 +46,7 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `lib/client.mjs` | how `hb` and scripts talk to that service |
 | `lib/cdp.mjs` | the connection to the browser |
 | `lib/request.mjs`, `lib/verdict.mjs` | requests as an account, comparing the answers |
+| `lib/session.mjs` | is everyone logged in? |
 | `lib/worker.mjs`, `lib/watcher.mjs`, `lib/stream.mjs` | tabs for our own requests, following the app, live streams |
 | `lib/playwright.mjs` | the Playwright CLI, per account |
 | `lib/experiment.mjs`, `lib/report.mjs` | experiments and their report |

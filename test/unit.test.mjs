@@ -287,6 +287,55 @@ test("verdict: = only when someone without a login gets the same", async () => {
   assert.deepEqual(signs({ ...A, note: "y" }, { ...A, note: null }), ["!", "="]);
   assert.deepEqual(signs({ ...A, note: "y" }, { ...part, total: 0, note: "z" }), ["!", "?"], "a visitor gets another total");
 });
+test("logins: only a request that fails without a login is proof", async () => {
+  const { checkLogins } = await import("../lib/session.mjs"),
+    at = (p) => `https://x.test${p}`,
+    [a, b] = ["a", "b"].map((label) => ({ label, ref: `x/${label}` }));
+  let inside = ["a", "b"];
+  const sent = [];
+  const send = async (acct, url, { anon }) => {
+    const p = new URL(url).pathname,
+      who = !anon && inside.includes(acct.label) ? acct.label : null;
+    sent.push(`${anon ? "-" : acct.label} ${p}`);
+    if (p === "/news") return answer("", { n: sent.length, ...(sent.length % 2 ? { extra: 1 } : {}) }); // differs by itself
+    if (p === "/me") return answer("", { user: who && { name: who } });
+    if (p === "/down") throw new Error("no answer");
+    return who === p.slice(1, 2) ? answer("", { of: who }) : answer("", {}, { status: 401 });
+  };
+  const missing = async (urls, more) =>
+    (await checkLogins([a, b], { urls: urls.map(at), send, ...more })).missing.map((x) => x.label);
+  assert.deepEqual(await missing(["/a1", "/me"]), []);
+  assert.deepEqual(await missing(["/a1"]), ["b"], "refused for b, just as without a login");
+  assert.deepEqual(await missing(["/news", "/down"]), ["a", "b"], "public, or no answer");
+  const own = { "x/b": { requests: [{ method: "GET", url: at("/b1") }] } };
+  assert.deepEqual(await missing(["/a1"], { watchers: own }), [], "b's own app has the proof");
+  assert.deepEqual(await missing(["/me"], { session: at("/a1"), watchers: own }), ["b"], "only the address you give counts");
+  await assert.rejects(missing([], { session: at("/down") }), /no answer without a login/);
+  sent.length = 0;
+  await missing(Array.from({ length: 50 }, (_, i) => `/c${i}`));
+  assert.ok(sent.length <= 18, `a check stays small: ${sent.length}`);
+  inside = ["a"];
+  assert.deepEqual(await missing(["/me"]), ["b"], "200 with nobody in it is no login");
+  inside = ["a", "b"];
+  const c = await checkLogins([a, b], { urls: [at("/me")], send });
+  assert.deepEqual(await c.again(), []);
+  inside = ["a"];
+  assert.deepEqual(await c.again(), [b]);
+});
+test("sweep: lists what it did not test, without surprises from the app", async () => {
+  const { skipped } = await import("../scripts/sweep.mjs"),
+    r = (method, p, op = "") => ({ method, url: `https://x.test${p}`, op });
+  assert.deepEqual(skipped([r("GET", "/a")]), []);
+  const out = skipped([
+    r("GET", "/a"),
+    r("POST", "/graphql", "GetMe"),
+    r("POST", "/graphql", "\x1b[2JOrders"),
+    r("PUT", "/b?token=abc"),
+  ]);
+  assert.match(out[0], /3 other requests/);
+  assert.deepEqual(out.slice(1), ["  POST /graphql  2x  (GetMe, 2JOrders)", "  PUT /b"]);
+  assert.match(skipped(Array.from({ length: 13 }, (_, i) => r("POST", `/p${i}`))).at(-1), /3 more addresses/);
+});
 test("hb: unknown options are refused, lists add up", async () => {
   const { spawnSync } = await import("node:child_process"),
     hb = (...a) =>

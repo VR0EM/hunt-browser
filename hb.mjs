@@ -19,7 +19,7 @@ const paint = (hex, s) => {
 const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s),
   bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const print = (...a) => console.log(...a);
-const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin"]),
+const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin", "session"]),
   SWITCH = new Set(["anon", "auth", "full", "go", "help", "reload", "write", "yes"]),
   LIST = new Set(["domains", "exclude"]);
 function parse(argv, any) {
@@ -94,6 +94,7 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb as acme/b GET /api/x             one request as that account      (--auth --write --data --header --anon --full)
   hb diff acme a b GET /api/x         same request as a, b, ...        (--auth --anon --header --full)
   hb run acme sweep a b               every GET request of a's app as b (--auth --anon --max 40)
+                                      (--session /api/me: an address that shows who is logged in)
   hb run acme <script> a b            your own script from scripts/
   hb experiment file.mjs              show the plan of an experiment   (--go runs it, --out <dir> for the report)
   hb version

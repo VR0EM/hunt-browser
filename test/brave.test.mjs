@@ -384,6 +384,29 @@ test("sweep and net find the app's requests", async () => {
   const s = (await hb("run", "fake", "sweep", "a", "b", "--auth")).out;
   assert.match(s, /! \/api\/invoices\/1/, s);
   assert.match(s, /\n! 1 with data of a/);
+  assert.match(s, /^a and b are logged in/);
+  assert.match(s, /Not tested: \d other requests?,[^\n]*\n {2}POST \/api\/graphql {2}(\dx {2})?\(GetProjects\)/);
+});
+test("sweep: without a login nothing is compared, and a login that ends is noticed", async () => {
+  const kept = { ...app.sess },
+    drop = () => Object.keys(app.sess).forEach((k) => app.sess[k] === "bob" && delete app.sess[k]);
+  try {
+    drop();
+    const r = await hb("run", "fake", "sweep", "a", "b");
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /no request showed that b is logged in/);
+    assert.match(r.out, /hb login fake\/b/);
+    assert.ok(!r.out.includes("refused ("), "no verdicts");
+    Object.assign(app.sess, kept);
+    let n = 0;
+    app.onSeen = (line) => line === "GET /api/notes/1" && ++n > 2 && drop(); // after the reload of a's two tabs
+    const s = await hb("run", "fake", "sweep", "a", "b", "--session", "/api/me");
+    assert.equal(s.code, 2, s.out);
+    assert.match(s.out, /NOT RELIABLE: b lost the login/);
+  } finally {
+    app.onSeen = null;
+    Object.assign(app.sess, kept);
+  }
 });
 test("Playwright only drives the right account", async () => {
   const s = await hb("pw", "fake/b", "snapshot");

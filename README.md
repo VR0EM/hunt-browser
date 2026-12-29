@@ -86,6 +86,9 @@ hb run acme sweep a b --auth           # repeat every GET request of A's app as 
 | `?` | B gets a part of it, or something that looks like it. Compare by hand |
 | `=` | Without a login you get it too (with `--anon`): meant for everyone, or open by mistake |
 
+`sweep` first checks that everyone is logged in, and again at the end: without that, "refused" proves nothing. It finds a request for
+that itself, or uses the one you give with `--session /api/me`. It only repeats GET requests, and lists what it left out.
+
 Each of them is a lead, not a finding: check by hand that the data really belongs to A alone. No sign is no proof that all is well
 either. `hb help` lists everything.
 
@@ -113,7 +116,7 @@ Try it without touching anyone's server: `npm run demo` starts a fake app with a
 ## Your own scripts
 
 Put `scripts/<name>.mjs` next to `sweep.mjs` with
-`export default async ({ program, accounts, flags, send, compare, sign, Watcher, connect, print, redact }) => {}` and run it with
+`export default async ({ program, accounts, flags, send, compare, sign, checkLogins, Watcher, connect, print, redact }) => {}` and run it with
 `hb run <program> <name> a b`. `lib/index.mjs` lists everything it gets. From a program of your own:
 `import { account, send } from "hunt-browser"`, then `await send(account("acme/a"), "/api/me")`.
 

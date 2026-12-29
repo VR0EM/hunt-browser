@@ -49,6 +49,7 @@ export async function start({ port = 0, leaky = true } = {}) {
   };
   const srv = http.createServer(async (q, r) => {
     seen.push(`${q.method} ${q.url}`);
+    app.onSeen?.(seen.at(-1));
     const me = who(q),
       u = new URL(q.url, "http://x");
     const j = (s, o) => {
@@ -156,7 +157,7 @@ export async function start({ port = 0, leaky = true } = {}) {
         ws: `new WebSocket(location.origin.replace("http","ws")+"/socket").onmessage=()=>{}`,
       }[via];
     r.end(
-      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked'">${me ? "Open project" : "Log in"}</button></main><script>${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}")`}</script>`,
+      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked'">${me ? "Open project" : "Log in"}</button></main><script>${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
     );
   });
   const wss = new WebSocketServer({ noServer: true });
