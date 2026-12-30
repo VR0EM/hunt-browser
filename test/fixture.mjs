@@ -1,7 +1,8 @@
 // Fake app for the tests and the demo: alice (1), bob (2) and carol (3).
 // invoices leaks, notes is closed, bearer wants a token from the page's memory, /away redirects to another host.
 // Project 1 belongs to alice and has streams. With leaky = true an open stream survives losing access: the bug to find.
-// /api/graphql: project leaks, note is closed, and SaveNote is a mutation (counted in `saved`).
+// /api/graphql: project leaks, note is closed, and SaveNote is a mutation (counted in `saved`). GetTeam (leaks), SeenTeam (a mutation) and
+// GetMystery are stored: the app only sends their number. What the first two do is in the script of the page.
 // `seen` records what the server really gets.
 import http from "node:http";
 import { randomUUID } from "node:crypto";
@@ -15,7 +16,7 @@ header{padding:16px 32px;font-weight:600;background:light-dark(#fff,#22252b);bor
 h1{margin:0;font-size:28px}p{margin:8px 0 24px;color:light-dark(#5a6270,#a5acb8)}button{padding:9px 16px;border:0;border-radius:6px;font:inherit;background:light-dark(#23314f,#dfe6f5);color:light-dark(#fff,#1a2540)}</style>`;
 
 /** What the button does: two GraphQL queries and a mutation. */
-const WORK = `function work(){for(const [operationName,query] of [["GetProject","query GetProject($id: ID!) { project(id: $id) { __typename id owner } }"],["GetNote","query GetNote($id: ID!) { note(id: $id) { __typename id owner } }"],["SaveNote","mutation SaveNote($id: ID!) { saveNote(id: $id) { ok } }"]])fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operationName,query,variables:{id:MY_NUMBER}})})}`;
+const WORK = `function work(){for(const [operationName,query] of [["GetProject","query GetProject($id: ID!) { project(id: $id) { __typename id owner } }"],["GetNote","query GetNote($id: ID!) { note(id: $id) { __typename id owner } }"],["SaveNote","mutation SaveNote($id: ID!) { saveNote(id: $id) { ok } }"]])fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operationName,query,variables:{id:MY_NUMBER}})});for(const operationName of ["GetTeam","SeenTeam","GetMystery"])fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operationName,variables:{id:MY_NUMBER},extensions:{persistedQuery:{version:1,sha256Hash:"stored-"+operationName}}})})}const documents=[{kind:"Document",definitions:[{kind:"OperationDefinition",operation:"query",name:{kind:"Name",value:"GetTeam"}}]},{kind:"Document",definitions:[{kind:"OperationDefinition",operation:"mutation",name:{kind:"Name",value:"SeenTeam"}}]}];`;
 
 export async function start({ port = 0, leaky = true } = {}) {
   const users = { alice: 1, bob: 2, carol: 3 },
@@ -110,11 +111,14 @@ export async function start({ port = 0, leaky = true } = {}) {
     if (u.pathname === "/api/graphql" && q.method === "POST") {
       let b = "";
       for await (const d of q) b += d;
-      const { query, variables } = JSON.parse(b),
+      const { query, variables, extensions } = JSON.parse(b),
+        stored = extensions?.persistedQuery.sha256Hash,
         own = Object.keys(users).find((k) => users[k] === variables?.id),
         no = (message, data = null) => j(200, { data, errors: [{ message }] });
-      if (!query) return no("PersistedQueryNotFound");
+      if (!query && !/^stored-(GetTeam|SeenTeam)$/.test(stored)) return no("PersistedQueryNotFound");
       if (!me) return no("log in first");
+      if (stored === "stored-GetTeam") return j(200, { data: { team: { __typename: "Team", id: variables.id, owner: own } } });
+      if (stored) return j(200, { data: { seenTeam: { ok: !!++app.saved } } });
       if (/^mutation/.test(query)) return j(200, { data: { saveNote: { ok: !!++app.saved } } });
       if (/note\(/.test(query) && own !== me) return no("not yours", { note: null });
       return j(200, {
@@ -175,7 +179,7 @@ export async function start({ port = 0, leaky = true } = {}) {
         ws: `new WebSocket(location.origin.replace("http","ws")+"/socket").onmessage=()=>{}`,
       }[via];
     r.end(
-      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked';work()">${me ? "Open project" : "Log in"}</button></main><script>${WORK.replace("MY_NUMBER", users[me] || 0)}${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
+      `<!doctype html><title>Acme (${me || "logged out"})</title>${STYLE}<header>Acme Projects</header><main><h1>Hello ${me || "nobody"}</h1><p>${me ? "You have 1 project." : "Log in to see your projects."}</p><button onclick="document.title='clicked';work()">${me ? "Open project" : "Log in"}</button></main><script>${WORK.replaceAll("MY_NUMBER", users[me] || 0)}${open || `const t="tok-${me}";fetch("/api/bearer/${users[me] || 0}",{headers:{Authorization:"Bearer "+t}});fetch("/api/invoices/${users[me] || 0}");fetch("/api/notes/${users[me] || 0}");fetch("/api/graphql",{method:"POST",headers:{"Content-Type":"application/json"},body:'{"operationName":"GetProjects"}'})`}</script>`,
     );
   });
   const wss = new WebSocketServer({ noServer: true });

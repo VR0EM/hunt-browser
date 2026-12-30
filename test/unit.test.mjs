@@ -376,6 +376,75 @@ test("GraphQL: only a text that we can read, with nothing but queries, counts as
   await assert.rejects(send(a, "https://acme.test/graphql", pay), /--write/);
   await assert.rejects(compare([a, b], "https://acme.test/graphql", pay), /only reads/);
 });
+test("GraphQL: the app's own code tells what a stored query does, and in doubt it is not repeated", async () => {
+  const { learnFrom } = await import("../lib/appcode.mjs"),
+    { graphql, reads } = await import("../lib/graphql.mjs"),
+    { repeatable, skipped } = await import("../lib/replay.mjs"),
+    { compare, send } = await import("../lib/request.mjs"),
+    all = (...sources) => Object.fromEntries(sources.reduce((k, s) => learnFrom(s, k), new Map())),
+    ast = (kind, name) => `{kind:"OperationDefinition",operation:"${kind}",name:{kind:"Name",value:"${name}"}}`,
+    parsed = JSON.stringify({ kind: "OperationDefinition", operation: "mutation", name: { kind: "Name", value: "A" } });
+  assert.deepEqual(all(ast("query", "A") + ast("mutation", "B") + ast("subscription", "C")), {
+    A: "query",
+    B: "mutation",
+    C: "subscription",
+  });
+  assert.deepEqual(all(ast("query", "query") + ast("mutation", "mutation")), { query: "query", mutation: "mutation" });
+  assert.deepEqual(all(ast("mutation", "query")), { query: "mutation" });
+  assert.deepEqual(all(parsed), { A: "mutation" });
+  assert.deepEqual(all(`JSON.parse(${JSON.stringify(parsed)})`), { A: "mutation" });
+  assert.deepEqual(all('params:{id:"1",metadata:{},name:"A",operationKind:"mutation",text:null}'), { A: "mutation" });
+  assert.deepEqual(
+    all(
+      "gql`\n  query A($id: ID!) { a }\n`",
+      JSON.stringify("mutation B {\n b }"),
+      JSON.stringify("\nquery C(\n $id: ID) { c }"),
+    ),
+    {
+      A: "query",
+      B: "mutation",
+      C: "query",
+    },
+  );
+  assert.deepEqual(all('"query failed (again)"', "the query A { x }"), {});
+  assert.deepEqual(all(ast("query", "A"), ast("mutation", "A"), ast("query", "A")), { A: "unclear" });
+
+  const kinds = new Map(Object.entries({ Get: "query", Pay: "mutation", Odd: "unclear" })),
+    url = "https://acme.test/graphql",
+    extensions = { persistedQuery: { sha256Hash: "x" } },
+    stored = (operationName, more) => JSON.stringify({ operationName, variables: {}, extensions, ...more }),
+    ok = (body, k = kinds) => reads("POST", url, body, k);
+  assert.equal(ok(stored("Get")), true);
+  assert.equal(reads("POST", url, stored("Get")), false, "without the app's code we do not know");
+  assert.equal(ok(stored("Get", { documentId: "7" })), true);
+  for (const no of [
+    stored("Pay"),
+    stored("Odd"),
+    stored("Other"),
+    stored(""),
+    stored("Get", { surprise: 1 }),
+    stored("Get", { query: "??" }),
+    stored("Get", { query: "mutation Get { pay }" }),
+    `[${stored("Get")},${stored("Pay")}]`,
+  ])
+    assert.equal(ok(no), false, no);
+  assert.equal(ok(`[${stored("Get")},${stored("Get")}]`), true);
+  assert.deepEqual(
+    ["Pay", "Odd", "Other"].map((x) => graphql(stored(x), kinds).hidden),
+    [false, true, true],
+  );
+  const seen = ["Get", "Pay"].map((op) => ({ method: "POST", url, op, body: stored(op) }));
+  assert.equal(repeatable(seen).length, 0);
+  assert.deepEqual(
+    repeatable(seen, kinds).map((r) => graphql(r.body).name),
+    ["Get"],
+  );
+  assert.deepEqual(skipped(seen, kinds).slice(1), ["  POST /graphql  (Pay)"]);
+  const [a, b] = ["acme/a", "acme/b"].map((r) => S.account(r));
+  await assert.rejects(send(a, url, { method: "POST", body: stored("Pay"), kinds }), /--write/);
+  await assert.rejects(compare([a, b], url, { method: "POST", body: stored("Pay"), kinds }), /only reads/);
+  await assert.rejects(compare([a, b], url, { method: "POST", body: stored("Get") }), /only reads/);
+});
 test("verdict: GraphQL answers: the kind of object, a cursor and the cost of a request say nothing", async () => {
   const { judge, sign } = await import("../lib/verdict.mjs"),
     of = (x, y) => judge(answer("a", x), answer("b", y)),
@@ -402,6 +471,9 @@ test("verdict: GraphQL answers: the kind of object, a cursor and the cost of a r
   assert.equal(of({ data: { __typename: "Query" } }, { data: { __typename: "Query" } }).code, "empty");
   assert.equal(of({ data: { order: { id: 7, name: "lamp" } } }, { data: { order: null } }).text, "gets no data");
   assert.equal(of({ data: { order: null } }, { data: { order: null } }).code, "empty");
+  const pageInfo = { hasNextPage: false, hasPreviousPage: false, endCursor: null },
+    none = { data: { orders: { __typename: "OrderConnection", edges: [], pageInfo } } };
+  assert.equal(of(none, none).code, "empty", "an empty list");
   const user = { name: "Alice Jones", email: "a@x.test" };
   assert.equal(sign(of({ data: { x: 1 }, user }, { data: null, user })), "!", "no GraphQL: the rest of the answer counts too");
 });
@@ -461,7 +533,7 @@ test("sweep: lists what it did not test, without surprises from the app", async 
   assert.match(out[0], /3 other requests/);
   assert.deepEqual(out.slice(1), ["  POST /graphql  2x  (GetMe, 2JOrders)", "  PUT /b"]);
   const stored = { ...r("POST", "/graphql", "GetMe"), body: '{"operationName":"GetMe"}' };
-  assert.match(skipped([stored]).at(-1), /stored query/);
+  assert.match(skipped([stored]).at(-1), /stored queries/);
   assert.match(skipped(Array.from({ length: 13 }, (_, i) => r("POST", `/p${i}`))).at(-1), /3 more addresses/);
 });
 test("hb: unknown options are refused, lists add up", async () => {

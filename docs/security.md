@@ -15,7 +15,7 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   signed, so one account cannot pretend to be another.
 - **Scope.** Requests the tool sends itself only go to the program's domains. Redirects to other hosts are blocked.
 - **Writing is a choice.** Requests that can change data need `--write`, and experiments need `--go`. A GraphQL request only counts as
-  reading when its whole text is there and holds nothing but queries.
+  reading when its whole text is there and holds nothing but queries, or when it is a stored query and the app's own code calls it a query.
 - **Slow on purpose.** Each command sends at most four requests per second to a program.
 - **Local only.** The service listens on 127.0.0.1 and needs a secret key. Websites cannot reach it.
 
@@ -44,6 +44,8 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   your files can use it. The sidebar never sends its key: it signs its questions and checks that the answers are signed too. It changes when you open Brave again after `hb stop`; `hb restart` keeps it.
 - **"Only reads" is what the request says.** `sweep` and `record` repeat GET requests and GraphQL queries. An app that changes something on
   such a request, such as marking a message as read, does that for the other accounts too.
+- **Stored queries go by their name.** What the app's code says about a name decides whether `sweep` and `record` repeat it. If the server
+  does something else under that name, `hb` cannot tell. With `--reads` you make that promise yourself.
 - **Saved GraphQL queries.** `sweep` and `record` keep the queries they point out in `~/.hunt-browser/requests`, readable only by you. They
   hold everything the app sent along, such as ids, and are not redacted.
 - **What `record` misses.** The first requests of a tab that opens during the recording, requests from iframes on another site and from

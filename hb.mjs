@@ -7,6 +7,7 @@ import * as B from "./lib/brave.mjs";
 import * as S from "./lib/store.mjs";
 import { sleep } from "./lib/cdp.mjs";
 import { ask, endpoint } from "./lib/client.mjs";
+import { graphql } from "./lib/graphql.mjs";
 
 const [first = "status", ...raw] = process.argv.slice(2);
 const cmd = { "-h": "help", "--help": "help", "-v": "version", "--version": "version" }[first] || first;
@@ -20,7 +21,7 @@ const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s),
   bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const print = (...a) => console.log(...a);
 const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin", "session", "for"]),
-  SWITCH = new Set(["anon", "auth", "full", "go", "help", "reload", "write", "yes"]),
+  SWITCH = new Set(["anon", "auth", "full", "go", "help", "reads", "reload", "write", "yes"]),
   LIST = new Set(["domains", "exclude"]);
 function parse(argv, any) {
   const pos = [],
@@ -56,6 +57,9 @@ const data = (s) => {
     S.fail(`Cannot read ${s.slice(1)}: ${e.message}`);
   }
 };
+/** --reads: you say that this stored GraphQL query only reads. A text that holds a mutation is still refused. */
+const promised = (f, body) =>
+  f.reads ? new Map((graphql(body)?.name || "").split("+").map((name) => [name, "query"])) : undefined;
 /** The headers from the command line. Data is JSON, unless you say otherwise. */
 const headersFor = (f) => {
   const h = headers(f.header);
@@ -116,7 +120,7 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb experiment file.mjs              show the plan of an experiment   (--go runs it, --out <dir> for the report)
   hb version
 
-  --data takes the text itself, or @file.
+  --data takes the text itself, or @file. --reads (diff): you say that this stored GraphQL query only reads.
   --auth adds the login headers the app itself uses; it needs an open tab of the app. Requests outside the scope are refused.`;
 
 /** Only say that Brave is closed when it is. */
@@ -271,7 +275,15 @@ const commands = {
     const url = rest.pop();
     const method = /^([A-Z]+|get|head|options)$/.test(rest.at(-1) || "") ? rest.pop().toUpperCase() : "GET";
     const accts = rest.map((l) => S.account(`${name}/${l}`));
-    const out = await compare(accts, url, { method, body: data(f.data), anon: f.anon, auth: f.auth, headers: headersFor(f) });
+    const body = data(f.data);
+    const out = await compare(accts, url, {
+      method,
+      body,
+      kinds: promised(f, body),
+      anon: f.anon,
+      auth: f.auth,
+      headers: headersFor(f),
+    });
     out.forEach((r, i) => {
       print(
         `\n${paint(r.anon ? "#555555" : accts[i].color, ` ${r.who} `)} ${i ? bold(`${sign(r.verdict)} ${r.verdict.text}`.trim()) : "owner"}`,

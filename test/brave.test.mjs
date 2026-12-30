@@ -413,10 +413,21 @@ test("record: what you click is repeated as the others, GraphQL queries too, but
   assert.match(r.out, /\n- POST {3}\/api\/graphql {2}SaveNote/);
   assert.match(r.out, /\n! \/api\/graphql {2}GetProject \{"id":1\}\n {4}b: gets exactly the same as a\n {4}anonymous: refused/);
   assert.match(r.out, /\n {2}\/api\/graphql {2}GetNote \{"id":1\}\n {4}b: refused \(GraphQL error\)\n {4}anonymous: refused/);
-  assert.match(r.out, /Not tested: 1 other request,[^\n]*\n {2}POST \/api\/graphql {2}\(SaveNote\)/);
-  assert.equal(app.saved, saved + 1, "only the click itself");
+  assert.match(
+    r.out,
+    /\n! \/api\/graphql {2}GetTeam \{"id":1\}\n {4}b: gets exactly the same as a\n/,
+    "stored, but the app's code says it reads",
+  );
+  assert.match(r.out, /Not tested: 3 other requests,[^\n]*\n {2}POST \/api\/graphql {2}3x {2}\((\w+, ){2}\w+\)\n {2}Of some/);
+  for (const op of ["SaveNote", "SeenTeam", "GetMystery"])
+    assert.match(r.out, new RegExp(`\n- POST   /api/graphql  ${op} `), `${op} is not repeated`);
+  assert.equal(app.saved, saved + 2, "only the click itself");
+  const [, team] = /--data "@([^"]+GetTeam[^"]+)" --anon --reads/.exec(r.out),
+    promise = ["diff", "fake", "a", "b", "POST", "/api/graphql", "--data", `@${team}`];
+  assert.match((await hb(...promise)).out, /only reads/);
+  assert.match((await hb(...promise, "--reads")).out, /! gets exactly the same as a/);
   // The command it gives for the leak works as it is.
-  const [, at, file] = /hb diff fake a b POST "([^"]+)" --data "@([^"]+)" --anon/.exec(r.out);
+  const [, at, file] = /hb diff fake a b POST "([^"]+)" --data "@([^"]+GetProject[^"]+)" --anon\r?\n/.exec(r.out);
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   const d = await hb("diff", "fake", "a", "b", "POST", at, "--data", `@${file}`, "--anon");
   assert.match(d.out, /! gets exactly the same as a/, d.out);
@@ -426,7 +437,7 @@ test("record: what you click is repeated as the others, GraphQL queries too, but
   // By hand a mutation needs --write as well.
   const m = await hb("as", "fake/a", "POST", "/api/graphql", "--data", '{"query":"mutation{saveNote(id:1){ok}}"}');
   assert.match(m.out, /--write/);
-  assert.equal(app.saved, saved + 1);
+  assert.equal(app.saved, saved + 2);
   assert.match((await hb("run", "fake", "record", "a", "b")).out, /--for 60/, "without a terminal nobody can press Enter");
 });
 test("sweep: without a login nothing is compared, and a login that ends is noticed", async () => {

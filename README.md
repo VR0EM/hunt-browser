@@ -93,9 +93,10 @@ press Enter when you are done. An agent can do the clicking too: `--for 60` reco
 Both first check that everyone is logged in, and again at the end: without that, "refused" proves nothing. They find a request for that
 themselves, or use the one you give with `--session /api/me`.
 
-They only repeat what reads: GET requests and GraphQL queries. A GraphQL mutation is never repeated, and neither is a request that came
-without its text (a stored query), because `hb` cannot see what that does. You get a list of what was left out. For a GraphQL query that
-gives a `!` or `?` you also get the command to repeat it by hand; the question itself is kept in `~/.hunt-browser/requests`.
+They only repeat what reads: GET requests and GraphQL queries. A GraphQL mutation is never repeated. Many apps only send the name of a
+stored query; `hb` then looks in the scripts the app has loaded to see what it does, and leaves it out when that is not clear. You get
+a list of what was left out. For a GraphQL query that gives a `!` or `?` you also get the command to repeat it by hand; the question
+itself is kept in `~/.hunt-browser/requests`.
 
 Each of them is a lead, not a finding: check by hand that the data really belongs to A alone. No sign is no proof that all is well
 either. `hb help` lists everything.

@@ -8,7 +8,7 @@ First version.
 - `hb` command line, and a filtered connection per account for Playwright and other tools
 - Compare a request between accounts (`diff`, `sweep`, `record`), also when fields are missing or a list has another order
 - `record`: click through the app as one account, then repeat all of that as the others
-- GraphQL queries are compared too. Mutations, and stored queries whose text is not visible, are never repeated
+- GraphQL queries are compared too, also stored ones when the app's own code says that they only read. Mutations are never repeated
 - `sweep` and `record` check that everyone is logged in, before and after, and list the requests they did not test
 - Experiments across accounts with live streams, controls and a report
 - Proxy per scope, with mandatory proxies for programs that need one
