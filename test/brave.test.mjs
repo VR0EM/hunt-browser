@@ -604,7 +604,39 @@ test("requests never bring another tab to the front, not even for a moment", asy
     c.close();
   }
 });
-test("worker tabs are not left behind", async () => {
+test("the tab hb sends its requests from is only there for hb, and never left behind", async () => {
+  await R.done();
+  const other = await R.connect(acct("a")), // for example Playwright, connected before that tab exists
+    c = await raw(),
+    told = [],
+    helpers = async (x) => (await x.send("Target.getTargets")).targetInfos.filter((t) => t.url.includes("/.hb-"));
+  try {
+    other.on((e) => told.push(e.params?.targetInfo?.url));
+    await other.send("Target.setDiscoverTargets", { discover: true });
+    await other.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    const { worker } = await import("../lib/worker.mjs"),
+      mine = worker(acct("a"));
+    await R.send(acct("a"), "/api/me");
+    const [helper] = await helpers(c);
+    assert.ok(helper, "it is really there");
+    assert.equal((await helpers((await mine).c)).length, 1, "hb itself sees it");
+    assert.deepEqual(await helpers(other), []);
+    await assert.rejects(other.send("Target.attachToTarget", { targetId: helper.targetId, flatten: true }), /does not belong/);
+    const late = await R.connect(acct("a"));
+    assert.deepEqual(await helpers(late), []);
+    late.close();
+    await sleep(300);
+    assert.ok(told.length, "it did hear about the tabs of the app");
+    assert.ok(!told.some((u) => u?.includes("/.hb-") || u?.startsWith("about:blank#")), told.join());
+    assert.equal((await state()).programs[0].accounts[0].tabs, 2, "it does not count as a tab of the account");
+    // Whoever used it stops without cleaning up.
+    (await mine).c.close();
+    for (let i = 0; i < 40 && (await helpers(c)).length; i++) await sleep(50);
+    assert.deepEqual(await helpers(c), []);
+  } finally {
+    other.close();
+    c.close();
+  }
   await R.done();
   await sleep(300);
   const s = await state();

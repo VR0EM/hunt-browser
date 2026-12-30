@@ -601,7 +601,13 @@ test("gate: a tool cannot choose where downloads go: Brave never hears about it"
   client.send = (d) => answers.set(JSON.parse(d).id, JSON.parse(d));
   gate(
     client,
-    { wsUrl: `ws://127.0.0.1:${brave.address().port}`, onLeave: () => () => {}, refOf: async () => "a/b" },
+    {
+      wsUrl: `ws://127.0.0.1:${brave.address().port}`,
+      onLeave: () => () => {},
+      refOf: async () => "a/b",
+      mayShow: async () => true,
+      dropHelpers: async () => {},
+    },
     "a/b",
     () => {},
   );
@@ -668,6 +674,8 @@ test("gate: a tab that goes to a settings page: nothing of that page comes back,
       {
         wsUrl: `ws://127.0.0.1:${brave.address().port}`,
         onLeave: (f) => ((leave = f), () => {}),
+        mayShow: async () => true,
+        dropHelpers: async () => {},
         leaving: (id) => left.push(id),
         refOf: async () => "a/b",
       },
