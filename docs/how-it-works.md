@@ -46,6 +46,7 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `lib/client.mjs` | how `hb` and scripts talk to that service |
 | `lib/cdp.mjs` | the connection to the browser |
 | `lib/request.mjs`, `lib/verdict.mjs` | requests as an account, comparing the answers |
+| `lib/normal.mjs` | what an account is probably meant to get, and which requests go first |
 | `lib/graphql.mjs`, `lib/appcode.mjs` | which GraphQL requests only read, also according to the app's own code |
 | `lib/session.mjs` | is everyone logged in? |
 | `lib/replay.mjs` | repeating what the app asked as the others, for `sweep` and `record` |

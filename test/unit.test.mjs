@@ -923,6 +923,131 @@ test("runs: numbered, kept without tokens, and one result can be looked up", asy
   saveRun(run);
   assert.match(summary(loadRun("runs", "1")), /stopped: hb was ended/);
 });
+const ORG = "01a29edd-bee2-72e3-b92e-3cfc1e9075d9",
+  PROJECT = "01a2a89b-12cc-731f-a96e-d3a3592a80ec";
+const gql = (name, variables = {}, query) => ({
+  method: "POST",
+  url: `https://x.test/graphql?op=${name}`,
+  body: JSON.stringify({ operationName: name, variables, ...(query ? { query } : { extensions: { persistedQuery: {} } }) }),
+});
+test("normal: what a colleague is meant to get is kept apart, and a real leak never is", async () => {
+  const { Known } = await import("../lib/normal.mjs"),
+    { judgeAll, sign } = await import("../lib/verdict.mjs");
+  const answer = (who, x, o) => {
+    const body = JSON.stringify(x);
+    return {
+      who,
+      ref: `x/${who}`,
+      status: 200,
+      type: "application/json",
+      url: "https://x.test/",
+      body,
+      length: body.length,
+      hash: body,
+      ...o,
+    };
+  };
+  /** b belongs to the same team as a: the server says so. */
+  const fresh = (own = { teams: [{ id: ORG, name: "Team Alice" }] }) => {
+    const known = new Known(),
+      ask = (request, a, b, watchers) => {
+        const out = [answer("a", a), ...[b].flat().map((x) => (x.who ? x : answer("b", x)))];
+        judgeAll(out).forEach((verdict, i) => (out[i + 1].verdict = verdict));
+        return known
+          .explain(request, out, watchers)
+          .slice(1)
+          .map((r) => sign(r.verdict))
+          .join("");
+      };
+    ask({ method: "GET", url: "https://x.test/teams" }, { teams: [{ id: ORG, name: "Team Alice" }] }, own);
+    return ask;
+  };
+  const settings = { data: { org: { id: ORG, name: "Team Alice", audit: false, mode: "DO_NOT_USE", items: [] } } },
+    full = { data: { org: { id: ORG, items: [{ title: "Salaries 2026", amount: 5120 }] } } },
+    q = gql("GetOrg", { orgId: ORG, first: 50, type: "GITHUB" });
+  const same = (ask, r, x, w) => ask(r, x, x, w);
+  assert.equal(same(fresh(), q, settings), "~", "only settings");
+  assert.equal(same(fresh(), { method: "GET", url: `https://x.test/api/v2/orgs/${ORG}/settings` }, settings), "~");
+  assert.equal(same(fresh(), q, full), "!", "something new in it");
+  // Its own app asks the same, in another order.
+  const app = (r) => ({ "x/b": { requests: [r] } }),
+    own = app(gql("GetOrg", { type: "GITHUB", first: 50, orgId: ORG }));
+  assert.equal(same(fresh(), q, full, own), "~");
+  assert.equal(
+    same(fresh(), q, full, app(gql("GetOrg", { orgId: PROJECT, first: 50, type: "GITHUB" }))),
+    "!",
+    "about something else",
+  );
+  assert.equal(same(fresh(), q, full, app(gql("GetOther", { orgId: ORG, first: 50, type: "GITHUB" }))), "!", "another question");
+  assert.equal(same(fresh(), q, { data: { org: { id: ORG, apiToken: "zx81-spectrum-48" } } }, own), "!", "a secret stays a lead");
+  // A stranger, and a request that names something b was never told about.
+  const other = { teams: [{ id: PROJECT, name: "Team Bob" }] };
+  assert.equal(same(fresh(other), q, settings), "!");
+  assert.equal(same(fresh(other), q, full, own), "!", "also when someone opened a's page as b");
+  assert.equal(same(fresh(), gql("GetOrg", { orgId: ORG, projectId: PROJECT }), settings), "!");
+  // What we cannot follow: a low number, a name, or an id in the question itself.
+  for (const more of [{ note: 7 }, { user: "alice" }, { mail: "a@x.test" }, { ref: `org:${PROJECT}` }])
+    assert.equal(same(fresh(), gql("GetOrg", { orgId: ORG, ...more }), settings), "!", JSON.stringify(more));
+  for (const text of ['query A($orgId: ID!) { user(id: "u-7") { id } }', "query A($orgId: ID!) { invoice(number: 7) { id } }"])
+    assert.equal(same(fresh(), gql("A", { orgId: ORG }, text), settings), "!", text);
+  assert.equal(same(fresh(), gql("A", { orgId: ORG }, "query A($orgId: ID!) { items(first: 10) { id } }"), settings), "~");
+  for (const at of [`/orgs/${ORG}/notes/7`, `/orgs/${ORG}?user=alice`])
+    assert.equal(same(fresh(), { method: "GET", url: `https://x.test${at}` }, settings), "!", at);
+  // A list that names nobody and gives too much is the leak itself.
+  const list = { method: "GET", url: "https://x.test/api/invoices" };
+  assert.equal(same(fresh(), list, full, app(list)), "!");
+  // Nobody learns from a refusal, and a visitor without a login has no team.
+  const ask = fresh({ errors: [{ message: `not a member of ${ORG}` }], data: null });
+  assert.equal(same(ask, q, settings), "!");
+  assert.equal(fresh()(q, settings, [answer("b", settings), answer("visitor", settings, { anon: true })]), "==");
+});
+test("normal: first one of every kind of request, and nothing is lost", async () => {
+  const { choose, kindOf } = await import("../lib/normal.mjs"),
+    { title, askedWith } = await import("../lib/replay.mjs"),
+    git = ["A", "B", "C", "D"].map((type) => gql("Git", { orgId: ORG, type })),
+    list = [
+      ...git,
+      gql("Me"),
+      { method: "GET", url: "https://x.test/notes/1" },
+      { method: "GET", url: "https://x.test/notes/2" },
+    ],
+    { now, later } = choose(list, 3);
+  assert.deepEqual(
+    now.map((r) => title(r).slice(0, 14)),
+    ["/graphql  Me {", "/graphql  Git ", "/notes/1"],
+  );
+  assert.deepEqual(new Set([...now, ...later]), new Set(list));
+  assert.equal(choose(list, 50).later.length, 0);
+  const plain = (query) => ({ method: "POST", url: "https://x.test/graphql", body: JSON.stringify({ query }) });
+  assert.notEqual(kindOf(plain("{ a }")), kindOf(plain("{ b }")), "questions without a name");
+  // Ids that start the same can still be told apart, and so can the rest.
+  assert.equal(title(git[1]), '/graphql  Git {"orgId":"01a29edd…75d9","type":"B"}');
+  assert.equal(askedWith(git[1]), JSON.stringify({ orgId: ORG, type: "B" }));
+  assert.equal(askedWith(gql("Me")), undefined);
+  assert.equal(title(gql("Long", { x: "word ".repeat(99) })).length, 160);
+});
+test("runs: the same kind with the same outcome is one line, and what is probably normal comes last", async () => {
+  const { addResult, detail, findings, newRun, summary } = await import("../lib/runs.mjs"),
+    run = newRun(
+      "runs",
+      "record",
+      ["a", "b"].map((l) => S.account(`runs/${l}`)),
+    ),
+    add = (title, kind, verdict) =>
+      addResult(run, { method: "POST", title, kind, asked: `{"for":"${title}"}`, again: "hb diff" }, [
+        { who: "a", status: 200, body: "{}" },
+        { who: "b", status: 200, body: "{}", verdict },
+      ]);
+  const leak = { leak: true, text: "gets it" };
+  add("Settings", "s", { ...leak, normal: true });
+  for (const x of ["Git 1", "Git 2", "Git 3"]) add(x, "git", leak);
+  add("Git 4", "git", { ...leak, text: "gets another part" });
+  const text = summary(run);
+  assert.match(text, /4 with the owner's data[^\n]*1 probably meant for them/);
+  assert.match(text, /! 2\. POST Git 1 \(also 3, 4\)\n[^]*! 5\. POST Git 4\n[^]*~ Probably[^]*1\. Settings/);
+  assert.equal(findings(run).list.length, 2);
+  assert.match(detail(run, 3, { how: "answers: true" }), /Asked with: \{"for":"Git 2"\}[^]*add answers: true/);
+});
 test("rules: a no stops everything automated, and nobody noted is no yes for an AI program", () => {
   S.create("rules", ["a"], { domains: ["rules.test"] });
   const prog = () => S.program("rules");

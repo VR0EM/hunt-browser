@@ -86,6 +86,12 @@ hb run acme record a b --auth          # click through A's app yourself, then re
 | `!` | B gets A's data |
 | `?` | B gets a part of it, or something that looks like it. Compare by hand |
 | `=` | Without a login you get it too (with `--anon`): meant for everyone, or open by mistake |
+| `~` | B is probably meant to get it (only `sweep` and `record`) |
+
+`~` keeps colleagues in the same team from filling the list. It needs two things: the server itself told B about every id in the request,
+in an answer to a question that names nobody ("which teams am I in?"), and there is nothing new in the answer or B's own app asks the
+same. A stranger, a password or token, and anything `hb` cannot follow keep their `!`. All of `~` is still listed by name: something that
+B's role should not open is a lead too, certainly when you opened that page as B yourself.
 
 `sweep` only knows what the app asks when it loads. With `record` you decide what gets tested: open an order, a team, a setting, and
 press Enter when you are done. An agent can do the clicking too: `--for 60` records for a minute.
