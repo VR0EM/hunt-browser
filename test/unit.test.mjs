@@ -875,3 +875,168 @@ test("two commands at once start one service", async () => {
     for (const p of new Set(pids)) if (p) process.kill(+p);
   }
 });
+test("runs: numbered, kept without tokens, and one result can be looked up", async () => {
+  const { addResult, detail, listRuns, loadRun, newRun, saveRun, summary } = await import("../lib/runs.mjs"),
+    { judge } = await import("../lib/verdict.mjs");
+  S.create("runs", ["a", "b"], { domains: ["runs.test"] });
+  const accounts = ["a", "b"].map((l) => S.account(`runs/${l}`)),
+    run = newRun("runs", "sweep", accounts),
+    answer = (who, o) => ({ who, status: 200, type: "application/json", url: "https://runs.test/", ...o }),
+    add = (title, a, b) => {
+      const [x, y] = [answer("a", a), answer("b", b)].map((r) => ({ ...r, length: r.body.length, hash: r.body }));
+      return addResult(run, { method: "GET", title, again: "hb diff" }, [x, { ...y, verdict: judge(x, y) }]);
+    };
+  assert.equal(newRun("runs", "sweep", accounts).id, "runs/2", "never the same number twice");
+  assert.equal(summary(loadRun("runs", "2")).includes("still going"), true);
+  add(
+    "/a",
+    { body: '{"id":7,"mail":"alice@runs.test","access_token":"abcdefghijkl"}' },
+    { body: '{"id":7,"mail":"alice@runs.test"}' },
+  );
+  add("/b", { body: '{"id":7}' }, { status: 403, body: "secret page" });
+  run.state = "done";
+  saveRun(run);
+  const back = loadRun("runs", "1"),
+    text = JSON.stringify(back);
+  assert.ok(!text.includes("abcdefghijkl"), "no tokens");
+  assert.ok(!text.includes("secret page"), "an answer without a leak is not kept");
+  assert.match(summary(back), /1 with the owner's data[^]*! 1\. GET \/a/);
+  assert.match(detail(back, 1), /The same values as a: [^\n]*"alice@runs\.test"/);
+  assert.match(detail(back, 1, { full: true }), /answer to b/);
+  assert.throws(() => detail(back, 3), /has 2 results/);
+  assert.deepEqual(
+    listRuns("runs").map((r) => r.n),
+    [2, 1],
+  );
+  for (const n of ["../1", "x", ""]) assert.throws(() => loadRun("runs", n), /number/);
+  assert.throws(() => loadRun("runs", "9"), /no run/);
+  // The program that made it is gone.
+  Object.assign(run, { state: "running", pid: 2 ** 30 });
+  saveRun(run);
+  assert.match(summary(loadRun("runs", "1")), /stopped: hb was ended/);
+});
+test("rules: a no stops everything automated, and nobody noted is no yes for an AI program", () => {
+  S.create("rules", ["a"], { domains: ["rules.test"] });
+  const prog = () => S.program("rules");
+  S.automation(prog());
+  assert.throws(() => S.automation(prog(), true), /Nobody has noted/);
+  S.setRules("rules", { automation: "yes", rate: "2", headers: { "X-Hunter": "me" } });
+  S.automation(prog(), true);
+  assert.deepEqual(prog().rules, { automation: "yes", rate: 2, headers: { "X-Hunter": "me" } });
+  S.setRules("rules", { automation: "no" });
+  assert.throws(() => S.automation(prog()), /do not allow/);
+  assert.equal(prog().rules.rate, 2, "the rest stays");
+  for (const bad of [
+    { automation: "maybe" },
+    { rate: "0" },
+    { rate: "fast" },
+    { headers: { Cookie: "a=b" } },
+    { headers: { "X-A": "a\r\nX-B: b" } },
+    { headers: { "X A": "a" } },
+  ])
+    assert.throws(() => S.setRules("rules", bad), S.HbError, JSON.stringify(bad));
+  assert.deepEqual(S.create("rules", ["b"]), ["b"]);
+  assert.equal(prog().rules.automation, "no", "also after adding an account");
+});
+test("rules: the pace of the program is kept", async () => {
+  const { pace } = await import("../lib/worker.mjs"),
+    from = Date.now();
+  for (let i = 0; i < 3; i++) await pace({ name: "slow", rules: { rate: 2.5 } });
+  assert.ok(Date.now() - from >= 790, `${Date.now() - from} ms`);
+});
+/** Talks to our MCP server in this process. */
+async function talk(tools) {
+  const { PassThrough } = await import("node:stream"),
+    { serve } = await import("../lib/mcp.mjs"),
+    [input, output] = [new PassThrough(), new PassThrough()],
+    got = [],
+    over = serve({ input, output, tools });
+  output.setEncoding("utf8").on("data", (d) =>
+    got.push(
+      ...d
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l)),
+    ),
+  );
+  return {
+    got,
+    write: (text) => input.write(text),
+    async ask(id, method, params) {
+      input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      for (let i = 0; i < 200 && !got.some((m) => m.id === id); i++) await new Promise((r) => setTimeout(r, 5));
+      return got.find((m) => m.id === id);
+    },
+    end: () => (input.end(), over),
+  };
+}
+const NEW = (version = "2026-07-28") => ({
+  _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {} },
+});
+test("mcp: older clients start with initialize", async () => {
+  const c = await talk();
+  assert.equal((await c.ask(1, "tools/list")).error.code, -32602, "first say who you are");
+  assert.equal((await c.ask(2, "initialize", { protocolVersion: "2025-06-18" })).result.protocolVersion, "2025-06-18");
+  assert.equal((await c.ask(3, "initialize", { protocolVersion: "1999-01-01" })).result.protocolVersion, "2025-11-25");
+  const { tools } = (await c.ask(4, "tools/list")).result;
+  assert.ok(tools.length > 5);
+  for (const t of tools) {
+    assert.match(t.name, /^[a-z_]+$/);
+    assert.ok(t.description && t.inputSchema.type === "object" && !("run" in t), t.name);
+    for (const k of t.inputSchema.required) assert.ok(t.inputSchema.properties[k], `${t.name} ${k}`);
+  }
+  assert.deepEqual((await c.ask(5, "ping")).result, {});
+  assert.equal((await c.ask(6, "resources/list")).error.code, -32601);
+  await c.end();
+});
+test("mcp: new clients say their version with every request", async () => {
+  const c = await talk(),
+    found = (await c.ask(1, "server/discover", NEW())).result;
+  assert.deepEqual(found.supportedVersions, ["2026-07-28"]);
+  assert.equal(found.resultType, "complete");
+  assert.equal(found._meta["io.modelcontextprotocol/serverInfo"].name, "hunt-browser");
+  assert.equal((await c.ask(2, "tools/list", NEW())).result.cacheScope, "public");
+  const { error } = await c.ask(3, "tools/list", NEW("2031-01-01"));
+  assert.equal(error.code, -32022);
+  assert.deepEqual(error.data, { supported: ["2026-07-28"], requested: "2031-01-01" });
+  await c.end();
+});
+test("mcp: mistakes are answers, a cancelled question gets none, and nonsense breaks nothing", async () => {
+  let stopped = false;
+  const tool = (name, run, properties = {}, required = []) => ({
+      name,
+      description: name,
+      inputSchema: { type: "object", properties, required },
+      run,
+    }),
+    c = await talk([
+      tool("slow", (_, signal) => new Promise((r) => signal.addEventListener("abort", () => r((stopped = true))))),
+      tool("bad", () => S.fail("Not like that")),
+      tool("echo", ({ n }) => `n = ${n}\u2028`, { n: { type: "integer", minimum: 1 } }, ["n"]),
+    ]);
+  await c.ask(1, "initialize", {});
+  const use = (id, name, args) => c.ask(id, "tools/call", { name, arguments: args });
+  assert.deepEqual((await use(2, "bad")).result, { content: [{ type: "text", text: "Not like that" }], isError: true });
+  for (const [i, args] of [{}, { n: 0 }, { n: "1" }, { n: 1, m: 2 }, [], null].entries())
+    assert.equal((await use(10 + i, "echo", args)).result.isError, true, JSON.stringify(args));
+  assert.equal((await use(3, "echo", { n: 4 })).result.content[0].text, "n = 4\u2028");
+  assert.equal((await use(4, "nothing")).error.code, -32602);
+  c.write(`${JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "slow" } })}\n`);
+  c.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 5 } })}\n`);
+  c.write('not json\n[]\n{"jsonrpc":"2.0","method":"something"}\n\n');
+  c.write('{"jsonrpc":"2.0","id":6,"met');
+  c.write('hod":"ping"}\n');
+  for (let i = 0; i < 200 && !c.got.some((m) => m.id === 6); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.ok(stopped);
+  assert.ok(!c.got.some((m) => m.id === 5));
+  assert.deepEqual(
+    c.got.filter((m) => m.id === null).map((m) => m.error.code),
+    [-32700, -32600],
+  );
+  await c.end();
+});
+test("mcp: text from the website cannot pretend that it ended", async () => {
+  const { quoted } = await import("../lib/tools.mjs"),
+    [, id] = /end mark (\w+)/.exec(quoted("x"));
+  assert.notEqual(id, /end mark (\w+)/.exec(quoted("x"))[1], "nobody can guess the mark");
+});

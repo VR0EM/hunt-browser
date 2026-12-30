@@ -27,6 +27,38 @@ export const hbLive = (onText, ...a) =>
     p.stderr.on("data", (d) => (out += d));
     p.on("close", (code) => r({ code, out }));
   });
+/** Starts hb mcp and talks to it the way an AI program does. */
+export function mcp() {
+  const p = spawn(process.execPath, [path.join(import.meta.dirname, "../hb.mjs"), "mcp"], { env: process.env }),
+    waiting = new Map(),
+    over = new Promise((r) => p.on("close", r));
+  let n = 0,
+    rest = "";
+  p.stderr.on("data", (d) => process.stderr.write(d));
+  p.stdout.setEncoding("utf8").on("data", (d) => {
+    const lines = (rest + d).split("\n");
+    rest = lines.pop();
+    for (const m of lines.map((l) => JSON.parse(l))) waiting.get(m.id)?.(m);
+  });
+  const ask = (method, params = {}) =>
+    new Promise((r) => {
+      waiting.set(++n, r);
+      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`);
+    });
+  return {
+    ask,
+    /** Uses a tool. Gives back its text, or the whole result when that is not text. */
+    async use(name, args = {}) {
+      const { result, error } = await ask("tools/call", { name, arguments: args });
+      if (error) throw new Error(error.message);
+      return result.content[0].text ?? result;
+    },
+    end() {
+      p.stdin.end();
+      return over;
+    },
+  };
+}
 export async function evalIn(l, expression) {
   const c = await R.connect(acct(l));
   try {

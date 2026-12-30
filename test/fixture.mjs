@@ -54,7 +54,7 @@ export async function start({ port = 0, leaky = true } = {}) {
   };
   const srv = http.createServer(async (q, r) => {
     seen.push(`${q.method} ${q.url}`);
-    app.onSeen?.(seen.at(-1));
+    app.onSeen?.(seen.at(-1), q.headers);
     const me = who(q),
       u = new URL(q.url, "http://x");
     const j = (s, o) => {

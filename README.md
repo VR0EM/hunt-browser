@@ -98,6 +98,9 @@ stored query; `hb` then looks in the scripts the app has loaded to see what it d
 a list of what was left out. For a GraphQL query that gives a `!` or `?` you also get the command to repeat it by hand; the question
 itself is kept in `~/.hunt-browser/requests`.
 
+What they find is kept: `hb results acme` lists the runs, `hb results acme/3` shows one, and `hb results acme/3 7` shows who got what in
+result 7, without asking the app again (`--full` shows the answers).
+
 Each of them is a lead, not a finding: check by hand that the data really belongs to A alone. No sign is no proof that all is well
 either. `hb help` lists everything.
 
@@ -141,7 +144,8 @@ its public key:
 openssl x509 -inform der -in cacert.der -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64
 ```
 
-Does a program require a header on every request? Let a proxy add it, and list the program in a JSON file. Set `HUNT_PROGRAMS` to that
+Does a program require a header on every request? `hb rules acme --header "X-Name: you"` adds it to the requests `hb` sends itself, but not
+to what the app asks in its tab. For all of them, let a proxy add it, and list the program in a JSON file. Set `HUNT_PROGRAMS` to that
 file before your first `hb` command, and those programs can never skip the proxy. You still create their accounts, without `--domains`:
 `hb new acme a b --url https://app.example.com`.
 
@@ -151,8 +155,27 @@ file before your first `hb` command, and those programs can never skip the proxy
 
 ## Using it with an AI agent
 
-Any agent that can run shell commands can use `hb`. A good instruction to start with: "Use `hb help`. Never log in yourself; ask me and
-use `hb login`. Stay inside the program's scope, also with `hb pw`. Show me the plan before you use `--go` or `--write`."
+**With MCP.** AI programs that speak the Model Context Protocol get `hb` as tools of their own. For Claude Code:
+
+```sh
+claude mcp add --scope user hunt-browser -- hb mcp
+```
+
+Other programs want a command and its arguments: `hb` and `mcp`. Without `npm link`, use `node` and `/path/to/hunt-browser/hb.mjs mcp`.
+
+First read the program's rules yourself and note what they say. Without that yes, the AI gets nothing done there:
+
+```sh
+hb rules acme --automation yes --rate 2 --header "X-Bug-Bounty: yourname"
+```
+
+Then ask, for example: "Record in acme/a while you open a project and its settings, and tell me what acme/b gets of it." The AI can look at
+pages, click, record, compare and look back at results. It cannot log in, read cookies, or send a request of its own that writes, and
+addresses it gives must be inside the scope. Its clicks in the app are real, though.
+
+**With a shell.** Any agent that can run commands can use `hb` itself. A good instruction to start with: "Use `hb help`. Never log in
+yourself; ask me and use `hb login`. Stay inside the program's scope, also with `hb pw`. Show me the plan before you use `--go` or
+`--write`."
 
 For other tools, `hb cdp acme/a` prints a CDP URL that only shows that account. It contains a key, so keep it out of chats and
 reports.

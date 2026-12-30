@@ -49,6 +49,8 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `lib/graphql.mjs`, `lib/appcode.mjs` | which GraphQL requests only read, also according to the app's own code |
 | `lib/session.mjs` | is everyone logged in? |
 | `lib/replay.mjs` | repeating what the app asked as the others, for `sweep` and `record` |
+| `lib/record.mjs`, `lib/runs.mjs` | following what the app asks; keeping what was found |
+| `lib/mcp.mjs`, `lib/tools.mjs` | the Model Context Protocol, and what an AI program can do with it |
 | `lib/worker.mjs`, `lib/watcher.mjs`, `lib/stream.mjs` | tabs for our own requests, following the app, live streams |
 | `lib/playwright.mjs` | the Playwright CLI, per account |
 | `lib/experiment.mjs`, `lib/report.mjs` | experiments and their report |

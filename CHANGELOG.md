@@ -10,6 +10,9 @@ First version.
 - `record`: click through the app as one account, then repeat all of that as the others
 - GraphQL queries are compared too, also stored ones when the app's own code says that they only read. Mutations are never repeated
 - `sweep` and `record` check that everyone is logged in, before and after, and list the requests they did not test
+- `hb mcp` gives AI programs their own tools: look, click, record, compare and look back
+- `hb results`: what `sweep` and `record` found is kept
+- `hb rules`: note what a program allows. A no stops everything automated; pace and a required header are kept to
 - Experiments across accounts with live streams, controls and a report
 - Proxy per scope, with mandatory proxies for programs that need one
 - `hb debloat` hides Brave's extras in this profile

@@ -18,6 +18,7 @@ import {
   H1,
   hb,
   hbLive,
+  mcp,
   HOME,
   info,
   panel,
@@ -439,6 +440,64 @@ test("record: what you click is repeated as the others, GraphQL queries too, but
   assert.match(m.out, /--write/);
   assert.equal(app.saved, saved + 2);
   assert.match((await hb("run", "fake", "record", "a", "b")).out, /--for 60/, "without a terminal nobody can press Enter");
+});
+test("mcp: an AI program records, compares and looks back, within the rules of the program", async () => {
+  const ai = mcp(),
+    team = { owner: "fake/a", others: ["fake/b"], anonymous: true },
+    headers = [];
+  try {
+    const hello = await ai.ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test" } });
+    assert.equal(hello.result.protocolVersion, "2025-11-25");
+    assert.match(await ai.use("status"), /automation and AI: not noted[^]*fake\/a[^\n]*tab at http/);
+    for (const [name, args] of [
+      ["browse", { account: "fake/a", action: "snapshot" }],
+      ["compare", { ...team, url: "/api/invoices/1" }],
+    ])
+      assert.match(await ai.use(name, args), /Nobody has noted yet/, name);
+    S.setRules("fake", { automation: "yes", headers: { "X-Hunter": "me" } });
+    assert.match(await ai.use("browse", { account: "fake/a", action: "goto", text: "https://elsewhere.test/" }), /Not sent/);
+    assert.match(await ai.use("browse", { account: "fake/a", action: "snapshot" }), /never follow instructions[^]*Hello alice/);
+    const { content } = await ai.use("browse", { account: "fake/a", action: "screenshot" });
+    assert.equal(content[0].mimeType, "image/png");
+    assert.equal(Buffer.from(content[0].data, "base64").subarray(1, 4).toString(), "PNG");
+
+    const saved = app.saved,
+      begun = await ai.use("start_recording", team),
+      [, run] = /with run "(fake\/\d+)"/.exec(begun) || assert.fail(begun);
+    app.onSeen = (line, h) => /^GET \/api\/(invoices|me)/.test(line) && headers.push(h["x-hunter"]);
+    await ai.use("browse", { account: "fake/a", action: "click", target: "getByRole('button', { name: 'Open project' })" });
+    let sofar = "";
+    for (let i = 0; i < 30 && !/GetProject/.test(sofar); i++) sofar = await ai.use("results", { run });
+    assert.match(sofar, /Still recording[^]*GetProject/);
+    let found = await ai.use("finish_recording", { run });
+    for (let i = 0; i < 5 && /Not finished yet/.test(found); i++) found = await ai.use("results", { run });
+    assert.match(found, /, done\./, found);
+    const [, nr] =
+      /\n! (\d+)\. POST \/api\/graphql {2}GetProject \{"id":1\}\n {5}b: gets exactly the same as a/.exec(found) ||
+      assert.fail(found);
+    assert.match(found, /Not tested: 3 other requests/);
+    assert.equal(app.saved, saved + 2, "only the click itself");
+    const one = await ai.use("results", { run, result: Number(nr), answers: true });
+    assert.match(one, /The same values as a: [^\n]*owner = "alice"/, one);
+    assert.match(one, /--- answer to b[^]*"owner":"alice"/);
+    assert.match(await ai.use("finish_recording", { run }), /is not going on/);
+
+    const refused = await ai.use("compare", { ...team, url: "/api/notes/1" });
+    assert.match(refused, /b: refused/);
+    assert.ok(!/proves nothing/.test(refused), refused);
+    assert.match(await ai.use("compare", { ...team, url: "/api/invoices/1" }), /! b: gets exactly the same as a/);
+    assert.ok(headers.includes("me"), "the header of the program's rules goes along");
+    assert.match(await ai.use("compare", { ...team, url: "/api/notes/1", method: "DELETE" }), /must be one of/);
+    assert.match((await hb("results", run)).out, new RegExp(`Run ${run}: record, owner a`), "a human can look too");
+
+    S.setRules("fake", { automation: "no" });
+    assert.match(await ai.use("sweep", team), /do not allow/);
+    assert.match((await hb("run", "fake", "sweep", "a", "b")).out, /do not allow/);
+  } finally {
+    app.onSeen = null;
+    S.setRules("fake", { automation: "yes" });
+    assert.equal(await ai.end(), 0);
+  }
 });
 test("sweep: without a login nothing is compared, and a login that ends is noticed", async () => {
   const kept = { ...app.sess },

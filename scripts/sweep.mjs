@@ -3,7 +3,7 @@
 export default (api) =>
   api.watching(api.accounts, {}, async (watchers, code) => {
     const { accounts, print } = api,
-      ctx = { ...api, watchers, code };
+      ctx = { ...api, watchers, code, kind: "sweep" };
     if (accounts.length < 2) throw new Error("Pick at least two: an owner and someone to compare with");
     const w = watchers[accounts[0].ref];
     await w.reload();
@@ -18,5 +18,6 @@ export default (api) =>
       );
       return api.skipped(seen, code.kinds).forEach((l) => print(l));
     }
-    await api.replay(ctx, seen, await api.proveLogins(ctx, list), 40);
+    const run = await api.replay(ctx, seen, await api.proveLogins(ctx, list), 40);
+    if (run.lost.length) process.exitCode = 2;
   });

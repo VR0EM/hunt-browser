@@ -20,7 +20,22 @@ const paint = (hex, s) => {
 const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s),
   bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const print = (...a) => console.log(...a);
-const VALUE = new Set(["url", "domains", "exclude", "role", "data", "header", "max", "out", "pin", "session", "for"]),
+const VALUE = new Set([
+    "url",
+    "domains",
+    "exclude",
+    "role",
+    "data",
+    "header",
+    "max",
+    "out",
+    "pin",
+    "session",
+    "for",
+    "automation",
+    "rate",
+    "note",
+  ]),
   SWITCH = new Set(["anon", "auth", "full", "go", "help", "reads", "reload", "write", "yes"]),
   LIST = new Set(["domains", "exclude"]);
 function parse(argv, any) {
@@ -118,6 +133,9 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
                                       (--session /api/me: an address that shows who is logged in)
   hb run acme <script> a b            your own script from scripts/
   hb experiment file.mjs              show the plan of an experiment   (--go runs it, --out <dir> for the report)
+  hb results acme | acme/3 | acme/3 7 what sweep and record found: the runs, one run, one result   (--full shows the answers)
+  hb rules acme                       what the program allows          (--automation yes|no --rate 2 --header "X-Name: me" --note "...")
+  hb mcp                              gives an AI program these tools over MCP; see "Using it with an AI agent" in the README
   hb version
 
   --data takes the text itself, or @file. --reads (diff): you say that this stored GraphQL query only reads.
@@ -296,6 +314,36 @@ const commands = {
     const { command } = await import("./lib/experiment.mjs");
     process.exitCode = await command(file, { go: !!f.go, out: f.out, print, bold, dim, paint });
   },
+  async results({ pos: [what, nr], flags: f }) {
+    const { detail, listRuns, loadRun, summary } = await import("./lib/runs.mjs");
+    const [name, n] = (what || S.fail("Which program? For example: hb results acme")).split("/");
+    S.program(S.slug(name, "Program"));
+    if (n)
+      return print(
+        nr ? detail(loadRun(name, n), Number(nr), { full: f.full, most: Infinity }) : summary(loadRun(name, n), Infinity),
+      );
+    const runs = listRuns(name);
+    print(
+      runs.length
+        ? runs.map((r) => summary(r, 0).split("\n").slice(0, 2).join("\n")).join("\n\n")
+        : `Nothing yet. Try: hb run ${name} sweep a b`,
+    );
+  },
+  rules({ pos: [name], flags: f }) {
+    const change = { automation: f.automation, rate: f.rate, note: f.note, headers: headers(f.header) },
+      any = f.automation || f.rate || f.note !== undefined || f.header.length,
+      r = any ? S.setRules(name, change) : S.program(S.slug(name, "Program")).rules;
+    print(
+      `Automated requests and AI: ${r.automation || "not noted yet. Read the program's rules, then: hb rules " + name + " --automation yes"}`,
+    );
+    print(`Requests per second: ${r.rate && r.rate < 4 ? r.rate : "at most 4"}`);
+    for (const [k, v] of Object.entries(r.headers || {})) print(`On every request that hb sends itself: ${k}: ${v}`);
+    if (r.note) print(`Note: ${r.note}`);
+  },
+  async mcp() {
+    const { serve } = await import("./lib/mcp.mjs");
+    await serve();
+  },
   async run({ pos: [name, script, ...labels], flags }) {
     const dir = path.join(import.meta.dirname, "scripts");
     const have = fs
@@ -318,7 +366,7 @@ const commands = {
 try {
   if (cmd === "pw") {
     const { playwright } = await import("./lib/playwright.mjs");
-    await playwright(S.account(raw[0]), raw.slice(1)); // everything after the account goes to Playwright unchanged
+    process.exitCode = (await playwright(S.account(raw[0]), raw.slice(1))).status; // everything after the account goes to Playwright unchanged
   } else {
     const f = Object.hasOwn(commands, cmd) ? commands[cmd] : S.fail(`Unknown command "${cmd}". See: hb help`),
       args = parse(raw, cmd === "run");
@@ -328,5 +376,5 @@ try {
   console.error(e instanceof S.HbError || !process.env.HUNT_DEBUG ? e.message : e);
   process.exitCode = 1;
 }
-if (["as", "diff", "run", "experiment"].includes(cmd)) await (await import("./lib/index.mjs")).done();
+if (["as", "diff", "run", "experiment", "mcp"].includes(cmd)) await (await import("./lib/index.mjs")).done();
 process.stdout.write("", () => process.exit()); // on Windows a pipe may still be busy

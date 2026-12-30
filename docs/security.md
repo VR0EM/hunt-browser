@@ -16,7 +16,11 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
 - **Scope.** Requests the tool sends itself only go to the program's domains. Redirects to other hosts are blocked.
 - **Writing is a choice.** Requests that can change data need `--write`, and experiments need `--go`. A GraphQL request only counts as
   reading when its whole text is there and holds nothing but queries, or when it is a stored query and the app's own code calls it a query.
-- **Slow on purpose.** Each command sends at most four requests per second to a program.
+- **Slow on purpose.** Each command sends at most four requests per second to a program, or fewer with `hb rules <program> --rate`.
+- **The program's rules.** After `hb rules <program> --automation no`, `run`, `pw`, `experiment --go` and all MCP tools that touch the app
+  refuse. The MCP tools also refuse as long as nobody has noted a yes.
+- **Fewer possibilities over MCP.** An AI that only has the tools of `hb mcp` cannot run code in a page, read cookies or storage, upload, or
+  send a request of its own that writes. Text from the website is marked as such, so that the AI does not take it for an instruction.
 - **Local only.** The service listens on 127.0.0.1 and needs a secret key. Websites cannot reach it.
 
 ## What it does not do
@@ -50,6 +54,11 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   hold everything the app sent along, such as ids, and are not redacted.
 - **What `record` misses.** The first requests of a tab that opens during the recording, requests from iframes on another site and from
   workers, and pages the server builds itself.
+- **Saved results.** `sweep`, `record` and the MCP tools keep answers that deserve a look in `~/.hunt-browser/runs`, readable only by you
+  and redacted. They hold data of your test accounts, and of others if the app leaks that. Delete the folder of a program when you are done.
+- **A marked text can still persuade.** A page can try to give an AI orders. The marks help, but do not make that impossible. Clicks over MCP
+  can also change data, or lead outside the scope: look along, and pause when in doubt.
+- **A noted yes is only a note.** An agent that can run commands can also run `hb rules`.
 - **Redaction is a safety net,** not a guarantee. Read a report before you send it.
 - **Brave updates.** Adding a container uses the handler behind Brave's own settings page. If an update breaks that, `hb` says so and you
   can add the container by hand in `brave://settings/braveContent`.
