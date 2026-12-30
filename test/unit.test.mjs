@@ -1040,3 +1040,42 @@ test("mcp: text from the website cannot pretend that it ended", async () => {
     [, id] = /end mark (\w+)/.exec(quoted("x"));
   assert.notEqual(id, /end mark (\w+)/.exec(quoted("x"))[1], "nobody can guess the mark");
 });
+test("activity: what happened, in words, without tokens, and once when it is the same", async () => {
+  const { begin, during, note, recent } = await import("../lib/activity.mjs"),
+    of = (program) => recent({ program }).map((e) => [e.by, e.who, e.text, e.state, e.result, e.times]);
+  await during({ by: "AI", account: "story/a", text: "Open https://x.test/?code=12345" }, () => {});
+  await assert.rejects(during({ by: "AI", account: "story/a", text: "Click" }, () => S.fail("No such\nbutton")));
+  await during({ by: "AI", account: "story/a", text: "Fill in" }, (change) => change({ state: "failed", result: "no" }));
+  const change = begin({ by: "AI", account: "story/b", text: "Record" });
+  change({ run: "story/1", done: 3, total: 9, result: "1 found" });
+  for (let i = 0; i < 3; i++) note({ by: "you", account: "story/a", text: "Paused the agent" });
+  note({ by: "you", account: "other/a", text: "Paused the agent" });
+  assert.deepEqual(of("story"), [
+    ["AI", "a", "Open https://x.test/?code=[redacted]", "done", undefined, undefined],
+    ["AI", "a", "Click", "failed", "No such button", undefined],
+    ["AI", "a", "Fill in", "failed", "no", undefined],
+    ["AI", "b", "Record", "busy", "1 found", undefined],
+    ["you", "a", "Paused the agent", "done", undefined, 3],
+  ]);
+  assert.equal(recent().length, 6);
+  assert.equal(recent({ program: "story", most: 2 }).length, 2);
+  // Whoever was doing it is gone.
+  begin({ by: "hb", account: "gone/a", text: "Run sweep", pid: 2 ** 30 });
+  assert.deepEqual(of("gone"), [["hb", "a", "Run sweep", "failed", "Ended halfway", undefined]]);
+  fs.appendFileSync(path.join(S.HOME, "activity.jsonl"), '{"half');
+  assert.equal(of("gone").length, 1, "a broken line breaks nothing");
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(S.HOME, "activity.jsonl")).mode & 0o777, 0o600);
+});
+test("activity: a click is told with the name of the button", async () => {
+  const { describe, namesIn } = await import("../lib/activity.mjs"),
+    names = namesIn(`- generic [ref=e5]:
+  - button "Save \\"now\\"" [disabled] [ref=e9] [cursor=pointer]
+  - 'link "a: b" [ref=e10]':
+  - textbox [ref=e11]: x`);
+  assert.equal(describe("click", ["e9"], names), 'Click button "Save \\"now\\""');
+  assert.equal(describe("click", ["e10"], names), 'Click link "a: b"');
+  assert.equal(describe("fill", ["e11", "hello"], names), 'Fill in "hello" at textbox');
+  assert.equal(describe("click", ["e99"], names), "Click e99");
+  assert.equal(describe("find", ["Sign in"]), 'Search the page for "Sign in"');
+  assert.equal(describe("cookie-list"), "Playwright: cookie-list");
+});

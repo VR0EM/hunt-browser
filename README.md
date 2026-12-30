@@ -173,6 +173,9 @@ Then ask, for example: "Record in acme/a while you open a project and its settin
 pages, click, record, compare and look back at results. It cannot log in, read cookies, or send a request of its own that writes, and
 addresses it gives must be inside the scope. Its clicks in the app are real, though.
 
+**Following along.** The sidebar shows what the AI does while it happens, with what you did there yourself. Click a recording or a sweep to
+see what it found. Later, or in a terminal: `hb log acme`, and `hb log --follow` to keep watching.
+
 **With a shell.** Any agent that can run commands can use `hb` itself. A good instruction to start with: "Use `hb help`. Never log in
 yourself; ask me and use `hb login`. Stay inside the program's scope, also with `hb pw`. Show me the plan before you use `--go` or
 `--write`."

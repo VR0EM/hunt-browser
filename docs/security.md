@@ -56,6 +56,9 @@ hunt-browser gives an agent real control over logged-in test accounts. This page
   workers, and pages the server builds itself.
 - **Saved results.** `sweep`, `record` and the MCP tools keep answers that deserve a look in `~/.hunt-browser/runs`, readable only by you
   and redacted. They hold data of your test accounts, and of others if the app leaks that. Delete the folder of a program when you are done.
+- **What the activity list shows.** Everything done through `hb` and its MCP tools, and your clicks in the sidebar. Not what another tool does
+  through `hb cdp`, or what you click in the app yourself. It is kept in `~/.hunt-browser/activity.jsonl`, readable only by you, with tokens
+  removed, but with what was typed into the app. An agent that can run commands could change that file.
 - **A marked text can still persuade.** A page can try to give an AI orders. The marks help, but do not make that impossible. Clicks over MCP
   can also change data, or lead outside the scope: look along, and pause when in doubt.
 - **A noted yes is only a note.** An agent that can run commands can also run `hb rules`.

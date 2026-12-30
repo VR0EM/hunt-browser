@@ -465,9 +465,18 @@ test("mcp: an AI program records, compares and looks back, within the rules of t
       begun = await ai.use("start_recording", team),
       [, run] = /with run "(fake\/\d+)"/.exec(begun) || assert.fail(begun);
     app.onSeen = (line, h) => /^GET \/api\/(invoices|me)/.test(line) && headers.push(h["x-hunter"]);
+    // A click on something that is not there is a failure, for the AI and for the human.
+    const miss = await ai.ask("tools/call", {
+      name: "browse",
+      arguments: { account: "fake/a", action: "click", target: "e9999" },
+    });
+    assert.equal(miss.result.isError, true, JSON.stringify(miss.result));
+    // Starting a recording may reload the page, so the refs are new.
+    const page = await ai.use("browse", { account: "fake/a", action: "snapshot" }),
+      [, button] = /button "Open project"[^\n]*? \[ref=(\w+)\]/.exec(page) || assert.fail(page);
     const click = await ai.ask("tools/call", {
       name: "browse",
-      arguments: { account: "fake/a", action: "click", target: "getByRole('button', { name: 'Open project' })" },
+      arguments: { account: "fake/a", action: "click", target: button },
     });
     assert.ok(!click.result.isError, JSON.stringify(click.result));
     let sofar = "";
@@ -496,6 +505,27 @@ test("mcp: an AI program records, compares and looks back, within the rules of t
     assert.ok(headers.includes("me"), "the header of the program's rules goes along");
     assert.match(await ai.use("compare", { ...team, url: "/api/notes/1", method: "DELETE" }), /must be one of/);
     assert.match((await hb("results", run)).out, new RegExp(`Run ${run}: record, owner a`), "a human can look too");
+
+    // The human can follow all of this, in the terminal and in the sidebar.
+    const story = (await hb("log", "fake")).out;
+    for (const line of [
+      /AI {2}a {3}Look at the page {2}failed {2}Nobody has noted yet/,
+      /AI {2}a {3}Click e9999 {2}failed/,
+      /AI {2}a {3}Click button "Open project"\r?\n/,
+      new RegExp(
+        `AI  a   Record, then try the same as b and a visitor without a login  \\d+ with data of a[^\\n]*hb results ${run}`,
+      ),
+      /AI {2}a {3}Compare GET \/api\/notes\/1 with b and a visitor without a login {2}b: refused/,
+    ])
+      assert.match(story, line);
+    assert.ok(!story.includes("tok-"), "no tokens");
+    const { activity } = await ask("state", { activity: "fake" }),
+      kept = activity.find((e) => e.run === run);
+    assert.equal(kept.state, "done");
+    assert.equal(kept.done, kept.total);
+    const what = await (await panel("found", { run })).json();
+    assert.ok(what.list.some((r) => r.sign === "!" && /GetProject/.test(r.title)));
+    assert.ok(!JSON.stringify(what).includes('"owner":"alice"'), "not the answers themselves");
 
     S.setRules("fake", { automation: "no" });
     assert.match(await ai.use("sweep", team), /do not allow/);
@@ -541,6 +571,9 @@ test("Playwright only drives the right account", async () => {
   assert.equal(r.code, 0, r.out);
   assert.equal(await evalIn("b", "document.title"), "clicked");
   assert.match((await hb("pw", "fake/b", "cookie-list")).out, /prints cookies/);
+  const miss = await hb("pw", "fake/b", "click", "e9999");
+  assert.equal(miss.code, 1, miss.out);
+  assert.match(miss.out, /### Error/);
 });
 test("requests never bring another tab to the front, not even for a moment", async () => {
   await R.done(); // worker tabs of the tests before this one
@@ -700,7 +733,7 @@ test("sidebar: focus stays, the list stays open, everything has a name", async (
     for (let i = 0; i < 40 && !(await js("document.querySelectorAll('#accounts .row').length")); i++) await sleep(50);
     assert.deepEqual(
       await js(
-        "[...document.querySelectorAll('button')].map(b=>(b.getAttribute('aria-label')||b.textContent).replace(/, (Agent|Log in)$/,''))",
+        "[...document.querySelectorAll('button:not(#log *)')].map(b=>(b.getAttribute('aria-label')||b.textContent).replace(/, (Agent|Log in)$/,''))",
       ),
       ["Account a", "Account b", "Add account", "Pause the agent"],
     );
@@ -710,6 +743,17 @@ test("sidebar: focus stays, the list stays open, everything has a name", async (
     await js("refresh()");
     assert.match(await js("document.activeElement.getAttribute('aria-label')"), /^Account a/);
     assert.equal(await js("option.isConnected"), true);
+    // What happened is there too, and a run folds open. Focus stays on it when something new comes in.
+    const run = "document.querySelector('#log button[data-run]')";
+    assert.match(await js("document.querySelector('#log').textContent"), /Look at the page/);
+    await js(`${run}.focus();${run}.click()`);
+    for (let i = 0; i < 40 && !(await js("!!document.querySelector('.found')")); i++) await sleep(50);
+    assert.match(await js("document.querySelector('.found').textContent"), /More: hb results fake\/\d+/);
+    assert.equal(await js(`${run}.getAttribute('aria-expanded')`), "true");
+    await hb("as", "fake/a", "/api/me");
+    await js("refresh()");
+    assert.match(await js("document.querySelector('#log li').textContent"), /Send \/api\/me/);
+    assert.equal(await js("!!document.activeElement.dataset.run"), true);
     await js("act('close',{ref:'fake/a'})");
     assert.equal(await js("document.querySelector('#note').className"), "error");
     // What the human sees while something is going on.

@@ -1,4 +1,4 @@
-// Sidebar: pick an account, log in, pause the agent. Nothing else.
+// Sidebar: pick an account, log in, pause the agent, and see what happened. Nothing else.
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -11,7 +11,9 @@ let state = null,
   current = null,
   busy = false,
   message = "",
-  drawn = "";
+  drawn = "",
+  drawnLog = "";
+const found = new Map(); // run -> what it found, for the runs that are folded open
 
 // Our key never leaves this page. If hunt-browser was closed, another program could be listening on its port; so the service first
 // proves that it knows the key, we only send signatures that are of no use to anyone else, and every answer is signed as well.
@@ -76,9 +78,26 @@ async function look() {
   const target = (await chrome.debugger.getTargets()).find((t) => t.tabId === tab.id);
   return { ref: target && state?.tabs[target.id], url: tab.url || "" };
 }
+/** The program that is shown. */
+const program = () => state?.programs.find((x) => x.name === chosen) || state?.programs[0];
+/** Is this run still going, or did it end since we asked what it found? */
+const going = (run) => {
+  const e = state?.activity?.find((x) => x.run === run);
+  return e && `${e.state} ${e.done}` !== found.get(run)?.at;
+};
+async function lookUp(run) {
+  const e = state?.activity?.find((x) => x.run === run),
+    at = e && `${e.state} ${e.done}`;
+  try {
+    found.set(run, { at, ...(await call("found", { run })) });
+  } catch (x) {
+    found.set(run, { at, list: [], notes: [], error: x.message });
+  }
+}
 async function refresh() {
   try {
-    state = await call("state");
+    state = await call("state", { activity: program()?.name || true });
+    await Promise.all([...found.keys()].filter(going).map(lookUp));
     const was = current?.ref;
     current = await look();
     if (current.ref && current.ref !== was) chosen = current.ref.split("/")[0]; // follow the tab the human is looking at
@@ -132,7 +151,61 @@ function row(a) {
   }
   return li;
 }
+const BY = { AI: "AI", hb: "hb", you: "You" };
+/** One thing that happened. A run folds open to show what it found. */
+function entry(e) {
+  const li = el("li", e.state),
+    color = program()?.accounts.find((a) => a.label === e.who)?.color,
+    dot = el("span", "dot"),
+    box = el(e.run ? "button" : "div", "entry"),
+    words = el("span", "words"),
+    time = new Date(e.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    count = e.state === "busy" && e.total ? `${e.done} of ${e.total}` : "",
+    sub = [e.state === "failed" ? "Failed" : "", count, e.result].filter(Boolean).join(". ");
+  if (color) dot.style.background = color;
+  dot.setAttribute("aria-hidden", "true");
+  words.append(
+    el("span", "by", [BY[e.by], e.who].filter(Boolean).join(", ")),
+    el("span", "", e.text + (e.times ? ` (${e.times}×)` : "")),
+  );
+  if (sub) words.append(el("span", "sub", sub));
+  box.append(dot, words, el("time", "end", e.state === "busy" ? "Now" : time));
+  li.append(box);
+  if (!e.run) return li;
+  const open = found.get(e.run);
+  box.dataset.run = e.run;
+  box.setAttribute("aria-expanded", !!open);
+  box.onclick = async () => {
+    if (!found.delete(e.run)) await lookUp(e.run);
+    drawLog();
+  };
+  if (open) {
+    const list = el("ul", "found");
+    for (const r of open.list) {
+      const item = el("li");
+      item.append(el("b", "", r.sign), el("span", "", r.title), ...r.who.map((w) => el("span", "sub", w)));
+      list.append(item);
+    }
+    for (const n of [open.error, ...open.notes, `More: hb results ${e.run}`].filter(Boolean)) list.append(el("li", "sub", n));
+    li.append(list);
+  }
+  return li;
+}
+function drawLog() {
+  const list = (state?.activity || []).filter((e) => e.program === program()?.name).reverse(),
+    now = JSON.stringify([list, [...found]]);
+  if (now === drawnLog) return;
+  drawnLog = now;
+  const at = document.activeElement?.dataset?.run;
+  $("activity").hidden = !list.length;
+  $("log").replaceChildren(...list.map(entry));
+  if (at)
+    $("log")
+      .querySelector(`[data-run="${CSS.escape(at)}"]`)
+      ?.focus();
+}
 function draw() {
+  drawLog();
   // Only redraw when something changed, otherwise focus jumps and it flickers.
   const shown = state?.programs.map((p) => [p.name, p.accounts.map((a) => ({ ...a, url: 0, tabs: 0 }))]);
   const now = JSON.stringify([shown, state?.paused, state?.login, chosen, current?.ref, outside(), busy, message]);
@@ -142,7 +215,7 @@ function draw() {
     at = focus ? [...$("accounts").children].indexOf(focus) : -1,
     kind = document.activeElement?.className.split(" ")[0]; // the account itself, or its address
   const programs = state?.programs || [],
-    p = programs.find((x) => x.name === chosen) || programs[0];
+    p = program();
   $("program").hidden = !p;
   if (JSON.stringify([...$("program").options].map((o) => o.value)) !== JSON.stringify(programs.map((x) => x.name)))
     $("program").replaceChildren(...programs.map((x) => el("option", "", x.name)));

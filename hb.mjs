@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { begin, describe, recent } from "./lib/activity.mjs";
 import * as B from "./lib/brave.mjs";
 import * as S from "./lib/store.mjs";
 import { sleep } from "./lib/cdp.mjs";
@@ -36,7 +37,7 @@ const VALUE = new Set([
     "rate",
     "note",
   ]),
-  SWITCH = new Set(["anon", "auth", "full", "go", "help", "reads", "reload", "write", "yes"]),
+  SWITCH = new Set(["anon", "auth", "follow", "full", "go", "help", "reads", "reload", "write", "yes"]),
   LIST = new Set(["domains", "exclude"]);
 function parse(argv, any) {
   const pos = [],
@@ -134,6 +135,7 @@ const HELP = `hunt-browser: one Brave window with all your test accounts
   hb run acme <script> a b            your own script from scripts/
   hb experiment file.mjs              show the plan of an experiment   (--go runs it, --out <dir> for the report)
   hb results acme | acme/3 | acme/3 7 what sweep and record found: the runs, one run, one result   (--full shows the answers)
+  hb log [acme]                       what the AI, hb and you did      (--follow keeps going, --max 50)
   hb rules acme                       what the program allows          (--automation yes|no --rate 2 --header "X-Name: me" --note "...")
   hb mcp                              gives an AI program these tools over MCP; see "Using it with an AI agent" in the README
   hb version
@@ -329,6 +331,31 @@ const commands = {
         : `Nothing yet. Try: hb run ${name} sweep a b`,
     );
   },
+  async log({ pos: [name], flags: f }) {
+    const program = name && S.program(S.slug(name, "Program")).name,
+      most = Number(f.max) || 50,
+      shown = new Map();
+    const line = (e) => {
+      const state = { busy: "...", failed: "failed", done: "" }[e.state],
+        end = [state, e.done < e.total ? `${e.done} of ${e.total}` : "", e.result].filter(Boolean).join("  ");
+      return `${dim(new Date(e.t).toLocaleString("sv"))}  ${e.by.padEnd(3)} ${[program ? "" : e.program, e.who]
+        .filter(Boolean)
+        .join("/")
+        .padEnd(
+          program ? 3 : 10,
+        )} ${e.text}${e.times ? ` (${e.times}x)` : ""}${end ? `  ${dim(end)}` : ""}${e.run ? dim(`  hb results ${e.run}`) : ""}`;
+    };
+    for (let first = true; ; first = false) {
+      for (const e of recent({ program, most })) {
+        const now = `${e.state} ${e.times || 1}`;
+        if (shown.get(e.id) !== now) print(line(e));
+        shown.set(e.id, now);
+      }
+      if (first && !shown.size) print("Nothing happened yet");
+      if (!f.follow) return;
+      await sleep(500);
+    }
+  },
   rules({ pos: [name], flags: f }) {
     const change = { automation: f.automation, rate: f.rate, note: f.note, headers: headers(f.header) },
       any = f.automation || f.rate || f.note !== undefined || f.header.length,
@@ -358,21 +385,47 @@ const commands = {
       program: S.program(name),
       accounts: labels.map((l) => S.account(`${name}/${l}`)),
       flags,
+      progress: (run) => told?.(api.progress(run)),
       redact: S.redact,
       print,
     });
   },
 };
+/** What the commands that touch an app do, in words for hb log and the sidebar. Null for the others. */
+function story(args) {
+  const { pos, flags } = args,
+    [x, ...rest] = pos;
+  const others = [...rest.slice(cmd === "run" ? 2 : 1), ...(flags.anon ? ["a visitor without a login"] : [])];
+  if (cmd === "as") return { account: x, text: `Send ${rest.slice(-2).join(" ")}${flags.anon ? " without a login" : ""}` };
+  if (cmd === "diff")
+    return { account: `${x}/${rest[0]}`, text: `Compare ${rest.at(-1)} with ${rest.slice(1, -1).join(" and ")}` };
+  if (cmd === "run")
+    return {
+      account: `${x}/${rest[1] ?? ""}`,
+      text: `Run ${rest[0]}${others.length ? `, compared with ${others.join(" and ")}` : ""}`,
+    };
+  if (cmd === "experiment" && flags.go) return { text: `Run the experiment ${path.basename(x || "")}` };
+  if (cmd === "open" || cmd === "close")
+    return { account: x, text: cmd === "open" ? `Open ${rest[0] || "a tab"}` : "Close the tabs" };
+  if (cmd === "login") return { account: x, text: "Ask you to log in" };
+  return null;
+}
+let told = null; // adds to what we noted about this command
 try {
+  if (cmd === "pw") told = begin({ by: "hb", account: raw[0], text: describe(raw[1], raw.slice(2)) });
   if (cmd === "pw") {
     const { playwright } = await import("./lib/playwright.mjs");
     process.exitCode = (await playwright(S.account(raw[0]), raw.slice(1))).status; // everything after the account goes to Playwright unchanged
   } else {
     const f = Object.hasOwn(commands, cmd) ? commands[cmd] : S.fail(`Unknown command "${cmd}". See: hb help`),
       args = parse(raw, cmd === "run");
+    const what = !args.flags.help && story(args);
+    if (what) told = begin({ by: "hb", ...what });
     await (args.flags.help ? commands.help : f)(args);
   }
+  told?.({ state: process.exitCode ? "failed" : "done" });
 } catch (e) {
+  told?.({ state: "failed", result: e.message });
   console.error(e instanceof S.HbError || !process.env.HUNT_DEBUG ? e.message : e);
   process.exitCode = 1;
 }
