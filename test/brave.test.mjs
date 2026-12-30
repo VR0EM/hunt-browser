@@ -465,9 +465,16 @@ test("mcp: an AI program records, compares and looks back, within the rules of t
       begun = await ai.use("start_recording", team),
       [, run] = /with run "(fake\/\d+)"/.exec(begun) || assert.fail(begun);
     app.onSeen = (line, h) => /^GET \/api\/(invoices|me)/.test(line) && headers.push(h["x-hunter"]);
-    await ai.use("browse", { account: "fake/a", action: "click", target: "getByRole('button', { name: 'Open project' })" });
+    const click = await ai.ask("tools/call", {
+      name: "browse",
+      arguments: { account: "fake/a", action: "click", target: "getByRole('button', { name: 'Open project' })" },
+    });
+    assert.ok(!click.result.isError, JSON.stringify(click.result));
     let sofar = "";
-    for (let i = 0; i < 30 && !/GetProject/.test(sofar); i++) sofar = await ai.use("results", { run });
+    for (let i = 0; i < 50 && !/GetProject/.test(sofar); i++) {
+      await sleep(100); // the recording looks a few times per second
+      sofar = await ai.use("results", { run });
+    }
     assert.match(sofar, /Still recording[^]*GetProject/);
     let found = await ai.use("finish_recording", { run });
     for (let i = 0; i < 5 && /Not finished yet/.test(found); i++) found = await ai.use("results", { run });
