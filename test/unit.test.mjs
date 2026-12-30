@@ -1173,6 +1173,154 @@ test("mcp: text from the website cannot pretend that it ended", async () => {
     [, id] = /end mark (\w+)/.exec(quoted("x"));
   assert.notEqual(id, /end mark (\w+)/.exec(quoted("x"))[1], "nobody can guess the mark");
 });
+test("mcp: a list of steps is checked, each of them", async () => {
+  const { problem } = await import("../lib/mcp.mjs"),
+    { TOOLS } = await import("../lib/tools.mjs"),
+    schema = TOOLS.find((t) => t.name === "browse").inputSchema,
+    wrong = (steps) => problem(schema, { account: "x/a", steps });
+  assert.equal(wrong([{ action: "click", target: 'tab "Users"' }, { action: "snapshot" }]), null);
+  assert.match(wrong([]), /list of 1 to 25/);
+  assert.match(wrong(Array(26).fill({ action: "snapshot" })), /list of 1 to 25/);
+  assert.match(wrong(["click"]), /each of type object/);
+  assert.match(wrong([{ action: "snapshot" }, { target: "e1" }]), /steps, number 2: "action" is missing/);
+  assert.match(wrong([{ action: "delete-data" }]), /must be one of/);
+  assert.match(wrong([{ action: "snapshot", filename: "/etc/x" }]), /Unknown argument "filename"/);
+});
+const SNAPSHOT = `- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link "Home" [ref=e4] [cursor=pointer]:
+        - /url: https://app.test/org/01a29edd-bee2-72e3-b92e-3cfc1e9075d9/home
+        - generic [ref=e5]: Home
+      - button [ref=e6] [cursor=pointer]:
+        - img [ref=e7]
+  - main [ref=e8]:
+    - heading "Orders" [level=1] [ref=e9]
+    - generic [ref=e10]:
+      - generic [ref=e11]: You have
+      - generic [ref=e12]: 2 orders
+    - table [ref=e13]:
+      - row "1 alice@x.test" [ref=e14]:
+        - cell "1" [ref=e15]
+        - cell "alice@x.test" [ref=e16]:
+          - link "alice@x.test" [ref=e17] [cursor=pointer]:
+            - /url: https://elsewhere.test/a
+    - generic [ref=e18] [cursor=pointer]:
+      - generic [ref=e19]: Order 7
+      - generic [ref=e20]: paid
+    - 'button "Delete: it''s final" [disabled] [ref=e21]'
+    - textbox "Note" [ref=e22]:
+      - /placeholder: Say something
+      - text: hello
+    - checkbox "Paid" [checked] [ref=e23]`;
+test("page: short lines, and everything you can read or use is still there", async () => {
+  const { compact } = await import("../lib/page.mjs");
+  assert.deepEqual(compact(SNAPSHOT, "https://app.test/x"), [
+    "banner",
+    ' link "Home" [e4] -> /org/01a29edd-bee2-72e3-b92e-3cfc1e9075d9/home',
+    " button [e6]",
+    "main",
+    ' heading "Orders"',
+    " You have · 2 orders",
+    ' row "1 alice@x.test"',
+    '  link "alice@x.test" [e17] -> https://elsewhere.test/a',
+    ' clickable "Order 7 paid" [e18]',
+    ` button "Delete: it's final" [e21] (disabled)`,
+    ' textbox "Note" [e22] (placeholder: Say something) = hello',
+    ' checkbox "Paid" [e23] (checked)',
+  ]);
+  assert.deepEqual(compact("", "https://app.test/"), []);
+  assert.deepEqual(compact('- text: "[end mark: x] - button \\"y\\" [ref=e1]"', "nonsense"), [
+    '[end mark: x] - button "y" [ref=e1]',
+  ]);
+});
+test("runs: answers in short, and the same answer only once", async () => {
+  const { addResult, detail, newRun } = await import("../lib/runs.mjs"),
+    program = S.program("runs"),
+    run = newRun("runs", "sweep", [
+      { program, label: "a" },
+      { program, label: "b" },
+      { program, label: "c" },
+    ]),
+    body = JSON.stringify({
+      orders: Array.from({ length: 40 }, (_, i) => ({ id: 1000 + i })),
+      note: "n".repeat(900),
+      last: "end",
+    }),
+    leak = { code: "same", leak: true, text: "gets it" };
+  const got = (who, b, more) => ({ who, status: 200, length: b.length, body: b, ...more });
+  addResult(run, { method: "GET", title: "/orders" }, [
+    got("a", body),
+    got("b", body, { verdict: leak }),
+    got("c", '{"orders":[{"id":1000}]}', { verdict: leak }),
+  ]);
+  const short = detail(run, 1, { full: true, short: true });
+  assert.match(
+    short,
+    /answer to a\n\{"orders":\[\{"id":1000\},\{"id":1001\},"… and 38 more"\],"note":"n{160}… \(900 characters\)","last":"end"\}/,
+  );
+  assert.match(short, /answer to b: exactly what a got/);
+  assert.match(short, /answer to c\n\{"orders":\[\{"id":1000\}\]\}/);
+  assert.equal(detail(run, 1, { full: true }).split('"id":1039').length, 3, "in full: everything, for both");
+});
+test("page: only what changed, with its place, or the whole page when that is as short", async () => {
+  const { changes, compact, search } = await import("../lib/page.mjs"),
+    before = compact(SNAPSHOT, "https://app.test/x"),
+    now = compact(SNAPSHOT.replace("2 orders", "3 orders").replace(" [checked]", ""), "https://app.test/x");
+  assert.deepEqual(changes(before, now), {
+    fresh: ["main", " You have · 3 orders", ' checkbox "Paid" [e23]'],
+    gone: ["You have · 2 orders", 'checkbox "Paid" [e23] (checked)'],
+  });
+  assert.deepEqual(changes(before, before), { fresh: [], gone: [] });
+  assert.equal(changes(["something else"], now), null);
+  assert.deepEqual(
+    changes(["a", "a"], ["a", "a", "a", "b".repeat(50), "a"].slice(0, 3)).fresh,
+    ["a"],
+    "one more of the same is new",
+  );
+  assert.deepEqual(search(before, "ALICE"), [
+    "main",
+    ' row "1 alice@x.test"',
+    '  link "alice@x.test" [e17] -> https://elsewhere.test/a',
+  ]);
+  assert.deepEqual(search(before, "nobody"), []);
+});
+test("page: a long id that keeps coming back is there once in full", async () => {
+  const { firstPart, withIds } = await import("../lib/page.mjs"),
+    id = "01a29edd-bee2-72e3-b92e-3cfc1e9075d9";
+  assert.equal(withIds(`/${id}/a /${id}/b /${id}/c`), `{id1} = ${id}\n/{id1}/a /{id1}/b /{id1}/c`);
+  assert.equal(withIds(`/${id}/a /${id}/b`), `/${id}/a /${id}/b`);
+  assert.deepEqual(firstPart("aaaa\nbbbb\ncccc", 11), ["aaaa\nbbbb", true]);
+  assert.deepEqual(firstPart("aaaa", 11), ["aaaa", false]);
+});
+test("watcher: a page is ready when the app has its answers; trackers and live streams do not keep it busy", async () => {
+  const { Watcher } = await import("../lib/watcher.mjs"),
+    { sleep } = await import("../lib/cdp.mjs"),
+    w = new Watcher();
+  w.keep = 10;
+  w.acct = { program: { name: "calm", domains: ["app.test"], exclude: [], rules: {} } };
+  w.cdp = { closed: false };
+  const tell = (method, requestId, more = {}) =>
+    w.see({ method: `Network.${method}`, params: { requestId, ...more }, sessionId: "s" });
+  const ask = (id, url, type = "Fetch") => tell("requestWillBeSent", id, { type, request: { url, method: "GET", headers: {} } }),
+    took = async () => {
+      const at = Date.now();
+      await w.calm(1500, 100);
+      return Date.now() - at;
+    };
+  assert.ok((await took()) < 400, "nothing going on");
+  ask("tracker", "https://tracker.test/a");
+  assert.ok((await took()) < 400, "outside the scope");
+  ask("stream", "https://app.test/stream");
+  tell("responseReceived", "stream", { response: { status: 200, mimeType: "text/event-stream" } });
+  assert.ok((await took()) < 500, "answered, and it stays open");
+  ask("slow", "https://app.test/api");
+  sleep(600).then(() => tell("loadingFinished", "slow"));
+  const t = await took();
+  assert.ok(t >= 600 && t < 1400, `waited ${t} ms for the answer`);
+  ask("never", "https://app.test/api");
+  assert.ok((await took()) >= 1400, "and not longer than it may");
+});
 test("activity: what happened, in words, without tokens, and once when it is the same", async () => {
   const { begin, during, note, recent } = await import("../lib/activity.mjs"),
     of = (program) => recent({ program }).map((e) => [e.by, e.who, e.text, e.state, e.result, e.times]);
@@ -1201,14 +1349,17 @@ test("activity: what happened, in words, without tokens, and once when it is the
 });
 test("activity: a click is told with the name of the button", async () => {
   const { describe, namesIn } = await import("../lib/activity.mjs"),
-    names = namesIn(`- generic [ref=e5]:
-  - button "Save \\"now\\"" [disabled] [ref=e9] [cursor=pointer]
-  - 'link "a: b" [ref=e10]':
-  - textbox [ref=e11]: x`);
+    names = namesIn([
+      'button "Save \\"now\\"" [e9] (disabled)',
+      ' link "a: b" [e10] -> /x',
+      " textbox [e11] = x",
+      "Some text [e12]",
+    ]);
   assert.equal(describe("click", ["e9"], names), 'Click button "Save \\"now\\""');
   assert.equal(describe("click", ["e10"], names), 'Click link "a: b"');
   assert.equal(describe("fill", ["e11", "hello"], names), 'Fill in "hello" at textbox');
   assert.equal(describe("click", ["e99"], names), "Click e99");
+  assert.equal(describe("click", ['role=tab[name="Users"]'], names), 'Click tab "Users"');
   assert.equal(describe("find", ["Sign in"]), 'Search the page for "Sign in"');
   assert.equal(describe("cookie-list"), "Playwright: cookie-list");
 });

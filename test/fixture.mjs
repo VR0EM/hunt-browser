@@ -90,6 +90,13 @@ export async function start({ port = 0, leaky = true } = {}) {
     }
     if (u.pathname === "/api/board")
       return project.members.has(me) ? j(200, { text: project.text, members: [...project.members] }) : j(403, {});
+    // Shows its button late, asks "are you sure?", and says what the answer was.
+    if (u.pathname === "/slow") {
+      r.writeHead(200, { "content-type": "text/html" });
+      return r.end(
+        `<!doctype html><title>Slow</title><h1></h1><script>setTimeout(()=>{document.body.innerHTML='<h1>Ready</h1><p>Nothing yet</p><button onclick="document.querySelector(\\'p\\').textContent=confirm(\\'Really?\\')?\\'Removed\\':\\'Kept\\'">Remove</button>'},900)</script>`,
+      );
+    }
     if (u.pathname === "/away") {
       r.writeHead(302, { location: away });
       return r.end();

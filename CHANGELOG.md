@@ -12,6 +12,8 @@ First version.
 - GraphQL queries are compared too, also stored ones when the app's own code says that they only read. Mutations are never repeated
 - `sweep` and `record` check that everyone is logged in, before and after, and list the requests they did not test
 - `hb mcp` gives AI programs their own tools: look, click, record, compare and look back
+- An AI program needs few calls and little text: several steps at once, also together with a comparison, pages in short lines, and after a
+  step only what changed. It waits until a page is ready
 - See what the AI, `hb` and you did: live in the sidebar, and with `hb log`
 - `hb results`: what `sweep` and `record` found is kept
 - `hb rules`: note what a program allows. A no stops everything automated; pace and a required header are kept to

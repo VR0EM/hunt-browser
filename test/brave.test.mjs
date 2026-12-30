@@ -473,7 +473,7 @@ test("mcp: an AI program records, compares and looks back, within the rules of t
     assert.equal(miss.result.isError, true, JSON.stringify(miss.result));
     // Starting a recording may reload the page, so the refs are new.
     const page = await ai.use("browse", { account: "fake/a", action: "snapshot" }),
-      [, button] = /button "Open project"[^\n]*? \[ref=(\w+)\]/.exec(page) || assert.fail(page);
+      [, button] = /button "Open project" \[(\w+)\]/.exec(page) || assert.fail(page);
     const click = await ai.ask("tools/call", {
       name: "browse",
       arguments: { account: "fake/a", action: "click", target: button },
@@ -526,6 +526,38 @@ test("mcp: an AI program records, compares and looks back, within the rules of t
     const what = await (await panel("found", { run })).json();
     assert.ok(what.list.some((r) => r.sign === "!" && /GetProject/.test(r.title)));
     assert.ok(!JSON.stringify(what).includes('"owner":"alice"'), "not the answers themselves");
+
+    // Several things in one call: it waits for the page, and shows only what changed.
+    const steps = (...list) => ai.ask("tools/call", { name: "browse", arguments: { account: "fake/a", steps: list } }),
+      textOf = ({ result }) => `${result.isError ? "[failed] " : ""}${result.content[0].text}`,
+      goto = (text) => ({ action: "goto", text }),
+      remove = { action: "click", target: 'button "Remove"' };
+    const slow = textOf(await steps(goto("/slow")));
+    assert.match(
+      slow,
+      /^(?!\[failed)[^]*heading "Ready"\nNothing yet\nbutton "Remove" \[\w+\]/,
+      "waits until there is something",
+    );
+    const removed = textOf(await steps(goto("/slow"), remove, { action: "dialog-accept" }, { action: "find", text: "removed" }));
+    assert.match(removed, /^(?!\[failed)[^]*\nRemoved/, removed);
+    const asks = textOf(await steps(remove, { action: "snapshot" }));
+    assert.match(asks, /^\[failed\][^]*dialog-accept or dialog-dismiss[^]*Really\?/, asks);
+    const kept2 = textOf(await steps({ action: "dialog-dismiss" }));
+    assert.match(kept2, /New on the page, the rest is as you saw it:\nKept\nGone: /, kept2);
+    const stuck = textOf(await steps({ action: "click", target: 'button "No such thing"' }, goto("/")));
+    assert.match(stuck, /^\[failed\][^]*Step 1 [^\n]*does not match any elements[^]*were not done[^]*Page: [^\n]*\/slow/, stuck);
+    assert.match(textOf(await steps(goto("/"), goto("https://elsewhere.test/"))), /^\[failed\] Not sent/);
+    assert.match((await hb("log", "fake")).out, /Click button "Remove"/);
+
+    // Using the app and comparing what it asked, in one call.
+    const before = app.saved;
+    let quick = await ai.use("sweep", { ...team, steps: [goto("/"), { action: "click", target: 'button "Open project"' }] });
+    for (let i = 0; i < 5 && /Not finished yet/.test(quick); i++)
+      quick = await ai.use("results", { run: /with run "(fake\/\d+)"/.exec(quick)[1] });
+    assert.match(quick, /record, owner a[^]*, done\.[^]*! \d+\. POST \/api\/graphql {2}GetProject/, quick);
+    assert.equal(app.saved, before + 2, "only the click itself");
+    const halfway = await ai.use("sweep", { ...team, max: 2, steps: [goto("/"), { action: "click", target: 'tab "Nothing"' }] });
+    assert.match(halfway, /Not every step was done, so not everything was tested\. Step 2/, halfway);
 
     S.setRules("fake", { automation: "no" });
     assert.match(await ai.use("sweep", team), /do not allow/);

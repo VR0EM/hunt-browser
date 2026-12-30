@@ -176,7 +176,9 @@ hb rules acme --automation yes --rate 2 --header "X-Bug-Bounty: yourname"
 ```
 
 Then ask, for example: "Record in acme/a while you open a project and its settings, and tell me what acme/b gets of it." The AI can look at
-pages, click, record, compare and look back at results. It cannot log in, read cookies, or send a request of its own that writes, and
+pages, click, record, compare and look back at results. It can do a whole series of steps in one call, also together with the comparison:
+"sweep acme/a against acme/b over the pages orders, team and settings". Pages come in short lines, and after a click only with what changed,
+so that it stays quick and cheap. It cannot log in, read cookies, or send a request of its own that writes, and
 addresses it gives must be inside the scope. Its clicks in the app are real, though.
 
 **Following along.** The sidebar shows what the AI does while it happens, with what you did there yourself. Click a recording or a sweep to

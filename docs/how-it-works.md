@@ -55,6 +55,7 @@ The sidebar is an extension, but it cannot do the job alone. We tested what an o
 | `lib/mcp.mjs`, `lib/tools.mjs` | the Model Context Protocol, and what an AI program can do with it |
 | `lib/worker.mjs`, `lib/watcher.mjs`, `lib/stream.mjs` | tabs for our own requests, following the app, live streams |
 | `lib/playwright.mjs` | the Playwright CLI, per account |
+| `lib/page.mjs` | a page in short lines, or only what changed on it, for an AI program |
 | `lib/experiment.mjs`, `lib/report.mjs` | experiments and their report |
 | `lib/debloat.mjs` | hiding Brave's extras |
 | `ext/` | the sidebar |
