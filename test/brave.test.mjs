@@ -495,7 +495,8 @@ test("mcp: an AI program records, compares and looks back, within the rules of t
     assert.equal(app.saved, saved + 2, "only the click itself");
     const one = await ai.use("results", { run, result: Number(nr), answers: true });
     assert.match(one, /The same values as a: [^\n]*owner = "alice"/, one);
-    assert.match(one, /--- answer to b[^]*"owner":"alice"/);
+    assert.match(one, /--- answer to a[^]*"owner":"alice"[^]*--- answer to b: exactly what a got/, one);
+    assert.match(await ai.use("results", { run, result: Number(nr), full: true }), /--- answer to b\r?\n[^\n]*"owner":"alice"/);
     assert.match(await ai.use("finish_recording", { run }), /is not going on/);
 
     const refused = await ai.use("compare", { ...team, url: "/api/notes/1" });
